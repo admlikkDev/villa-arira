@@ -43,6 +43,7 @@ import RuleIndex from "./views/Admin/Rule/Index";
 import EventBookingIndex from "./views/Admin/Bookings/EventBooking";
 import EventRequestIndex from "./views/Admin/Bookings/RequestEventBooking";
 import AdminPanelLayout from "./views/layouts/AdminPanelLayout";
+import VouchersIndex from "./views/Admin/Vouchers/VouchersIndex";
 
 export default function App() {
   const { get } = useFetch();
@@ -268,6 +269,10 @@ export default function App() {
         {
           path: "/admin/rules",
           element: <RuleIndex />,
+        },
+        {
+          path: "/admin/vouchers",
+          element: <VouchersIndex />,
         },
       ],
     },

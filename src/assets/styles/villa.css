@@ -1,16 +1,12 @@
 @import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap");
 @import url("https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap");
-/* ==========================================================
-   VILLA ARIRA — design system
-   Dua warna saja: --ink (hijau tua) dan --paper (putih gading).
-   Semua turunan (garis, teks redup, hover) dihitung dari dua warna ini.
-   Tanpa border-radius, tanpa gradient dekoratif.
-   ========================================================== */
-
 :root {
-  --ink: #17251e;
+  --ink: #3b2a22;
+  --paper: #f3efe6;
+    --accent: #9a4f2e;
+  /* --ink: #17251e;
   --paper: #f3eee4;
-    --accent: #17251e;
+    --accent: #17251e; */
 
   /* --font-display: "Instrument Serif", "Times New Roman", serif;
   --font-body: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
@@ -159,7 +155,7 @@
 
 html {
   scroll-behavior: smooth;
-  font-size: 115%;
+  font-size: 100%;
 }
 
 @media (max-width: 640px) {

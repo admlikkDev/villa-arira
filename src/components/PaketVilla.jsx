@@ -121,22 +121,22 @@ function EventModal({ config, onClose }) {
         return '';
     };
 
-    const sendAdminNotification = async (actionType, packageName) => {
-        try {
-            const appResp = await get('application');
-            const appData = appResp.data?.data ?? appResp.data;
-            const adminPhone = appData?.phone_number || appData?.phone || '0895334886338';
+    // const sendAdminNotification = async (actionType, packageName) => {
+    //     try {
+    //         const appResp = await get('application');
+    //         const appData = appResp.data?.data ?? appResp.data;
+    //         const adminPhone = appData?.phone_number || appData?.phone || '0895334886338';
 
-            const waMessage = `Halo Admin Villa Arira, ada ${actionType} baru untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon dicek. Terima kasih!`;
+    //         const waMessage = `Halo Admin Villa Arira, ada ${actionType} baru untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon dicek. Terima kasih!`;
 
-            await post('whatsapp/send-text', {
-                message: waMessage,
-                phone: adminPhone,
-            });
-        } catch (err) {
-            console.error('Gagal mengirim notifikasi WhatsApp ke admin:', err);
-        }
-    };
+    //         await post('whatsapp/send-text', {
+    //             message: waMessage,
+    //             phone: adminPhone,
+    //         });
+    //     } catch (err) {
+    //         console.error('Gagal mengirim notifikasi WhatsApp ke admin:', err);
+    //     }
+    // };
 
     const submit = async (e) => {
         e.preventDefault();
@@ -202,12 +202,12 @@ function EventModal({ config, onClose }) {
                 snap.pay(snapToken, {
                     onSuccess: async () => {
                         toast.success('Pembayaran berhasil!');
-                        await sendAdminNotification('pemesanan event & pembayaran sukses', packageName);
+                        // await sendAdminNotification('pemesanan event & pembayaran sukses', packageName);
                         setDone(true);
                     },
                     onPending: async () => {
                         toast.info('Menunggu pembayaran selesai.');
-                        await sendAdminNotification('pemesanan event (menunggu pembayaran)', packageName);
+                        // await sendAdminNotification('pemesanan event (menunggu pembayaran)', packageName);
                         setDone(true);
                     },
                     onError: () => toast.error('Pembayaran gagal.'),
@@ -218,7 +218,7 @@ function EventModal({ config, onClose }) {
         }
 
         // Untuk mode request / custom
-        await sendAdminNotification('pengajuan request event', packageName);
+        // await sendAdminNotification('pengajuan request event', packageName);
         setSubmitting(false);
         toast.success('Permintaan event dikirim.');
         setDone(true);

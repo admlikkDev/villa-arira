@@ -26,6 +26,8 @@ export default function ApplicationIndex() {
     instagram_link: "",
     tiktok_link: "",
     logo: null,
+    music: null,
+    wedding_music: null,
   });
   const [logoPreview, setLogoPreview] = useState("");
   const [errors, setErrors] = useState({});
@@ -41,7 +43,6 @@ export default function ApplicationIndex() {
     queryFn: async () => {
       const resp = await get("application");
       if (!resp.status) throw new Error(resp.error);
-      // Mendukung struktur data array atau objek tunggal
       const raw = resp.data?.data ?? resp.data;
       return Array.isArray(raw) ? raw[0] : raw;
     },
@@ -56,7 +57,9 @@ export default function ApplicationIndex() {
         email: appData.email || "",
         instagram_link: appData.instagram_link || "",
         tiktok_link: appData.tiktok_link || "",
-        logo: null, // File baru kosong secara default
+        logo: null,
+        music: null,
+        wedding_music: null,
       });
       setLogoPreview(appData.logo || "");
     }
@@ -67,7 +70,9 @@ export default function ApplicationIndex() {
     if (files && files[0]) {
       const file = files[0];
       setFormData((prev) => ({ ...prev, [name]: file }));
-      setLogoPreview(URL.createObjectURL(file)); // Preview gambar lokal
+      if (name === "logo") {
+        setLogoPreview(URL.createObjectURL(file));
+      }
     } else {
       setFormData((prev) => ({ ...prev, [name]: value }));
     }
@@ -78,7 +83,6 @@ export default function ApplicationIndex() {
       const isUpdate = Boolean(appData?.id);
       const endpoint = "application";
 
-      // Karena ada file upload, gunakan FormData
       const fd = new FormData();
       Object.keys(payload).forEach((key) => {
         if (
@@ -90,7 +94,6 @@ export default function ApplicationIndex() {
         }
       });
 
-      // Gunakan PUT atau POST tergantung apakah data sudah ada
       const resp = isUpdate
         ? await put(endpoint, fd)
         : await post(endpoint, fd);
@@ -100,9 +103,6 @@ export default function ApplicationIndex() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["application-setting"] });
       toast.success("Pengaturan aplikasi berhasil diperbarui!");
-      setTimeout(() => {
-        location.reload()
-      }, 1000);
     },
     onError: (err) => {
       if (typeof err === "object" && err !== null) {
@@ -200,7 +200,7 @@ export default function ApplicationIndex() {
             {errors.title && <p className="va-error">{errors.title}</p>}
           </div>
 
-          {/* Phone Number & Email (Grid 2 Kolom) */}
+          {/* Phone Number & Email */}
           <div
             style={{
               display: "grid",
@@ -269,7 +269,7 @@ export default function ApplicationIndex() {
             </div>
           </div>
 
-          {/* Social Media Links (Instagram & Tiktok) */}
+          {/* Social Media Links */}
           <div
             style={{
               display: "grid",
@@ -337,6 +337,54 @@ export default function ApplicationIndex() {
               {errors.tiktok_link && (
                 <p className="va-error">{errors.tiktok_link}</p>
               )}
+            </div>
+          </div>
+
+          {/* Upload Musik & Musik Wedding */}
+          <div className="flex gap-5" style={{ display: "flex", gap: "1rem" }}>
+            <div className="grid gap-2" style={{ flex: 1 }}>
+              <label className="va-label" htmlFor="musik">
+                Musik
+              </label>
+              <div>
+                <input
+                  id="musik"
+                  name="music"
+                  type="file"
+                  accept="audio/mp3,audio/*"
+                  className="va-input"
+                  onChange={handleChange}
+                  disabled={mutation.isPending}
+                />
+                <p
+                  className="va-muted"
+                  style={{ fontSize: "0.8rem", marginTop: "0.3rem" }}
+                >
+                  Unggah file musik (MP3) jika ingin mengubah musik.
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-2" style={{ flex: 1 }}>
+              <label className="va-label" htmlFor="musik-wedding">
+                Musik Wedding
+              </label>
+              <div>
+                <input
+                  id="musik-wedding"
+                  name="wedding_music"
+                  type="file"
+                  accept="audio/mp3,audio/*"
+                  className="va-input"
+                  onChange={handleChange}
+                  disabled={mutation.isPending}
+                />
+                <p
+                  className="va-muted"
+                  style={{ fontSize: "0.8rem", marginTop: "0.3rem" }}
+                >
+                  Unggah file musik wedding (MP3) jika ingin mengubah musik wedding.
+                </p>
+              </div>
             </div>
           </div>
 

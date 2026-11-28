@@ -53,6 +53,7 @@ const menuItems = {
                 { title: 'Wisata Terdekat', icon: MapPinned, url: '/admin/wisata-terdekat' },
                 { title: 'Kelola Alasan', icon: BadgeCheck, url: '/admin/reasons' },
                 { title: 'Kelola Aturan', icon: BadgeCheck, url: '/admin/rules' },
+                { title: 'Kelola Voucher', icon: BadgeCheck, url: '/admin/vouchers' },
             ],
         },
         {

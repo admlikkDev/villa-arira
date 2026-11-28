@@ -176,22 +176,22 @@ function EventModal({ config, onClose }) {
             return;
         }
 
-        try {
-            const appResp = await get('application');
-            const appData = appResp.data?.data ?? appResp.data;
-            const adminPhone = appData?.phone_number ;
+        // try {
+        //     const appResp = await get('application');
+        //     const appData = appResp.data?.data ?? appResp.data;
+        //     const adminPhone = appData?.phone_number ;
 
-            const actionType = endpoint === REQUEST_ENDPOINT ? 'pengajuan request' : 'pemesanan';
-            const packageName = pkg?.title || title || 'Paket Custom Wedding';
-            const waMessage = `Halo Admin Villa Arira, saya baru saja mengirimkan ${actionType} wedding untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon bantuannya untuk dicek. Terima kasih!`;
+        //     const actionType = endpoint === REQUEST_ENDPOINT ? 'pengajuan request' : 'pemesanan';
+        //     const packageName = pkg?.title || title || 'Paket Custom Wedding';
+        //     const waMessage = `Halo Admin Villa Arira, saya baru saja mengirimkan ${actionType} wedding untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon bantuannya untuk dicek. Terima kasih!`;
 
-            await post('whatsapp/send-text', {
-                message: waMessage,
-                phone: adminPhone,
-            });
-        } catch (err) {
-            console.error('Gagal mengambil nomor atau mengirim WhatsApp:', err);
-        }
+        //     await post('whatsapp/send-text', {
+        //         message: waMessage,
+        //         phone: adminPhone,
+        //     });
+        // } catch (err) {
+        //     console.error('Gagal mengambil nomor atau mengirim WhatsApp:', err);
+        // }
 
         setSubmitting(false);
         toast.success(endpoint === REQUEST_ENDPOINT ? 'Pengajuan wedding berhasil dikirim & pesan terkirim ke admin.' : 'Pemesanan wedding dikirim & pesan terkirim ke admin.');

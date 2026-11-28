@@ -1,7 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import {
   Calendar,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Search,
@@ -12,7 +11,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import useFetch from "../hooks/useFetch";
 import {
-  useVillaList,
   formatRupiah,
   formatCapacity,
   toArray,
@@ -99,9 +97,6 @@ export default function CekJadwal() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [isOpen, setIsOpen] = useState(false);
-  const [villaType, setVillaType] = useState(""); // id tipe villa; "" = semua tipe
-  const [purpose, setPurpose] = useState(""); // id alasan; "" = pilihan pertama
-  const [guestCount, setGuestCount] = useState("");
   const [formError, setFormError] = useState("");
   const [result, setResult] = useState(null); // snapshot pencarian terakhir
   const [currentMonth, setCurrentMonth] = useState(
@@ -130,36 +125,17 @@ export default function CekJadwal() {
       });
   }, [result]);
 
-  const {
-    data: rentalOptionItems,
-    isLoading,
-    isError,
-    error,
-  } = useVillaList("rental-options", {
-    query: "unpage=true",
-  });
-
-  const {
-    data: reasonItems,
-    isLoading: loadingReason,
-    isError: isErrorReason,
-    error: errorReason,
-  } = useVillaList("reasons", { query: "unpage=true" });
-
-  // Ketersediaan SELALU diambil baru dari server (tanpa cache). Jika di-cache, unit yang baru saja
-  // dipesan orang lain (atau oleh Anda sendiri) masih tampil tersedia sampai cache kedaluwarsa.
+  // Ketersediaan SELALU diambil baru dari server (tanpa cache) berdasarkan tanggal check-in & check-out
   const {
     data: availableItems = [],
     isLoading: resultLoading,
     isError: resultError,
     error: resultErrorMsg,
   } = useQuery({
-    // `searchedAt` membuat setiap klik "Cek jadwal" menghasilkan request baru
     queryKey: [
       "rental-available",
       result?.startDate,
       result?.endDate,
-      result?.guestCount,
       result?.searchedAt,
     ],
     enabled: Boolean(result),
@@ -172,8 +148,6 @@ export default function CekJadwal() {
         check_in_date: result.startDate,
         check_out_date: result.endDate,
       });
-      if (result.guestCount > 0)
-        params.set("guest_count", String(result.guestCount));
 
       const resp = await get(`rental-options/available?${params.toString()}`);
       if (!resp.status) throw new Error(errorText(resp.error));
@@ -182,20 +156,6 @@ export default function CekJadwal() {
     select: (body) => toArray(body),
   });
 
-  // Nilai default keperluan = alasan pertama dari API
-  const [customPurpose, setCustomPurpose] = useState("");
-  const [overnightGuestCount, setOvernightGuestCount] = useState("");
-
-  // Nilai default keperluan = alasan pertama dari API
-  const purposeValue = purpose || String(reasonItems?.[0]?.id ?? "");
-  const isOtherPurpose = purposeValue === "lainnya";
-
-  const purposeLabel = isOtherPurpose
-    ? customPurpose.trim() || "Lainnya"
-    : (reasonItems?.find((r) => String(r.id) === purposeValue)?.text ?? "");
-  const villaLabel =
-    rentalOptionItems?.find((o) => String(o.id) === villaType)?.title ?? "";
-
   const handleCekJadwal = (e) => {
     e.preventDefault();
     if (!startDate || !endDate) {
@@ -203,29 +163,11 @@ export default function CekJadwal() {
       setIsOpen(true);
       return;
     }
-    if (!(Number(guestCount) >= 1)) {
-      setFormError("Isi estimasi jumlah tamu (minimal 1 orang).");
-      return;
-    }
-    if (!purposeValue) {
-      setFormError("Pilih keperluan menginap.");
-      return;
-    }
-    if (isOtherPurpose && !customPurpose.trim()) {
-      setFormError("Tuliskan keperluan menginap Anda.");
-      return;
-    }
 
     setFormError("");
     setResult({
       startDate,
       endDate,
-      villaType, // id tipe villa ("" = semua)
-      purpose: purposeValue, // id alasan atau "lainnya"
-      customPurpose: isOtherPurpose ? customPurpose.trim() : "",
-      purposeLabel,
-      guestCount: Number(guestCount),
-      overnightGuestCount: Number(overnightGuestCount) || 0,
       nights: countNights(startDate, endDate),
       searchedAt: Date.now(),
     });
@@ -298,44 +240,21 @@ export default function CekJadwal() {
         ? `${formatDate(startDate)} – pilih check-out`
         : "Pilih check-in & check-out";
 
-  if (isLoading || loadingReason)
-    return <SectionState tone="paper" label="Memuat pilihan sewa…" />;
-  if (isError)
-    return (
-      <SectionState
-        tone="paper"
-        label="Pilihan sewa gagal dimuat"
-        error={error.message}
-      />
-    );
-  if (isErrorReason)
-    return (
-      <SectionState
-        tone="paper"
-        label="Pilihan keperluan gagal dimuat"
-        error={errorReason.message}
-      />
-    );
-
-  // Hasil akhir: server menyaring tanggal; di sini ditambah filter tipe villa & pengaman klien
+  // Hasil akhir: server menyaring tanggal; ditambah pengaman klien
   const resultItems = result
-    ? availableItems
-        .filter(
-          (item) =>
-            !result.villaType || String(item?.id) === String(result.villaType),
-        )
-        .filter((item) =>
-          isUnitAvailable(item, result.startDate, result.endDate),
-        )
+    ? availableItems.filter((item) =>
+        isUnitAvailable(item, result.startDate, result.endDate),
+      )
     : [];
+
   return (
     <section id="cek-jadwal" className="va-paper va-section">
       <div className="va-wrap">
         <div className="va-head">
           <h2 className="va-h2">Cek ketersediaan villa</h2>
           <p className="va-lead">
-            Pilih tanggal dan tipe unit untuk melihat ketersediaan sebelum
-            melakukan pemesanan.
+            Pilih tanggal check-in dan check-out untuk melihat unit yang
+            tersedia sebelum melakukan pemesanan.
           </p>
         </div>
 
@@ -347,7 +266,10 @@ export default function CekJadwal() {
             </div>
           )}
 
-          <div className="va-form-grid">
+          <div
+            className="va-form-grid"
+            style={{ gridTemplateColumns: "1fr" }}
+          >
             {/* Tanggal */}
             <div className="va-field" ref={dropdownRef}>
               <label className="va-label" htmlFor="cj-date">
@@ -431,130 +353,16 @@ export default function CekJadwal() {
                 </div>
               )}
             </div>
-
-            {/* Tipe villa */}
-            <div className="va-field">
-              <label className="va-label" htmlFor="cj-villa">
-                Tipe villa
-              </label>
-              <div className="va-select">
-                <select
-                  id="cj-villa"
-                  className="va-input"
-                  value={villaType}
-                  onChange={(e) => setVillaType(e.target.value)}
-                >
-                  <option value="">Semua tipe</option>
-                  {rentalOptionItems?.map((item) => (
-                    <option key={item?.id} value={String(item?.id)}>
-                      {item?.title}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={18} strokeWidth={1.5} />
-              </div>
-            </div>
-
-            {/* Keperluan (value = id alasan, dikirim sebagai reason_id) */}
-            <div className="va-field">
-              <label className="va-label" htmlFor="cj-purpose">
-                Keperluan
-              </label>
-              <div className="va-select">
-                <select
-                  id="cj-purpose"
-                  className="va-input"
-                  value={purposeValue}
-                  onChange={(e) => {
-                    setPurpose(e.target.value);
-                    if (e.target.value !== "lainnya") setCustomPurpose("");
-                  }}
-                >
-                  {reasonItems?.map((item) => (
-                    <option key={item?.id} value={String(item?.id)}>
-                      {item?.text}
-                    </option>
-                  ))}
-                  <option value="lainnya">Lainnya</option>
-                </select>
-                <ChevronDown size={18} strokeWidth={1.5} />
-              </div>
-            </div>
-
-            {isOtherPurpose && (
-              <div className="va-field">
-                <label className="va-label" htmlFor="cj-other-purpose">
-                  Detail keperluan
-                </label>
-                <input
-                  id="cj-other-purpose"
-                  type="text"
-                  placeholder="Contoh: Family Gathering"
-                  className="va-input"
-                  value={customPurpose}
-                  onChange={(e) => setCustomPurpose(e.target.value)}
-                />
-              </div>
-            )}
-
-            {/* Jumlah tamu */}
-            <div className="va-field">
-              <label className="va-label" htmlFor="cj-guest">
-                Estimasi tamu
-              </label>
-              <input
-                id="cj-guest"
-                type="number"
-                min="1"
-                max="50"
-                placeholder="Contoh: 15"
-                className="va-input"
-                value={guestCount}
-                onChange={(e) => setGuestCount(e.target.value)}
-              />
-            </div>
-
-            {/* Tamu menginap */}
-            <div className="va-field">
-              <label className="va-label" htmlFor="cj-overnight-guest">
-                Tamu Menginap
-              </label>
-              <input
-                id="cj-overnight-guest"
-                type="number"
-                min="0"
-                max="50"
-                placeholder="Contoh: 10"
-                className="va-input"
-                value={overnightGuestCount}
-                onChange={(e) => setOvernightGuestCount(e.target.value)}
-              />
-              <small
-                className="va-muted"
-                style={{
-                  display: "block",
-                  marginTop: "0.35rem",
-                  fontSize: "0.8rem",
-                }}
-              >
-                *Tidak semua tamu mendapatkan kasur jika jumlah tamu melebihi
-                kapasitas villa.
-              </small>
-            </div>
           </div>
 
           <div className="va-booking__foot">
             <div className="va-booking__sum" aria-live="polite">
-              {nights > 0 && (
+              {nights > 0 ? (
                 <span className="va-tag">{stayLabel(nights)}</span>
-              )}
-              {villaLabel && <span className="va-tag">{villaLabel}</span>}
-              {Number(guestCount) > 0 && (
-                <span className="va-tag">{guestCount} tamu</span>
-              )}
-              {!nights && !villaType && !guestCount && (
+              ) : (
                 <span className="va-text">
-                  Lengkapi tanggal untuk melihat ketersediaan.
+                  Pilih tanggal check-in dan check-out untuk melihat
+                  ketersediaan.
                 </span>
               )}
             </div>
@@ -575,8 +383,6 @@ export default function CekJadwal() {
                 </h3>
                 <p className="va-text" style={{ marginTop: "0.4rem" }}>
                   {stayLabel(result.nights)}
-                  {result.guestCount > 0 && ` · ${result.guestCount} tamu`}
-                  {result.purposeLabel && ` · ${result.purposeLabel}`}
                 </p>
               </div>
               <button
@@ -602,25 +408,12 @@ export default function CekJadwal() {
                 <strong>Belum ada unit tersedia</strong>
                 <p className="va-text">
                   Semua unit sudah terpesan pada tanggal ini. Coba ubah tanggal
-                  atau tipe villa.
+                  menginap Anda.
                 </p>
               </div>
             ) : (
               <div className="va-results__grid">
                 {resultItems.map((item) => {
-                  const max = Number(item?.max_capacity);
-                  const effectiveGuests =
-                    result.overnightGuestCount > 0
-                      ? result.overnightGuestCount
-                      : result.guestCount;
-                  const tooSmall =
-                    effectiveGuests > 0 &&
-                    Number.isFinite(max) &&
-                    effectiveGuests > max;
-                  const selected =
-                    result.villaType &&
-                    String(item?.id) === String(result.villaType);
-
                   const prices = Array.isArray(item?.prices) ? item.prices : [];
                   const numeric = prices
                     .map((p) => Number(p.price))
@@ -631,7 +424,6 @@ export default function CekJadwal() {
                     <article
                       key={item.id ?? item?.title}
                       className="va-rent"
-                      data-full={tooSmall}
                     >
                       <div className="va-rent__img">
                         <img
@@ -639,11 +431,6 @@ export default function CekJadwal() {
                           alt={item?.title}
                           draggable={false}
                         />
-                        {(tooSmall || selected) && (
-                          <span className="va-chip">
-                            {tooSmall ? "Melebihi kapasitas" : "Pilihan Anda"}
-                          </span>
-                        )}
                       </div>
                       <div className="va-rent__body">
                         <div>
@@ -695,23 +482,6 @@ export default function CekJadwal() {
                               </li>
                             ))}
                           </ul>
-                        )}
-
-                        {tooSmall && (
-                          <div
-                            className="va-alert"
-                            style={{
-                              fontSize: "0.8rem",
-                              padding: "0.5rem 0.75rem",
-                            }}
-                          >
-                            <AlertCircle size={15} style={{ flexShrink: 0 }} />
-                            <span>
-                              Melebihi kapasitas (
-                              {formatCapacity(item?.max_capacity)}). Tidak semua
-                              tamu akan mendapatkan kasur.
-                            </span>
-                          </div>
                         )}
 
                         <button

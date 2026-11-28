@@ -5,17 +5,24 @@ import {
   AlertCircle,
   ArrowLeft,
   Check,
+  CheckCircle2,
+  ChevronDown,
   Loader2,
   Minus,
   Plus,
+  Tag,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import useFetch from "../hooks/useFetch";
-import { formatRupiah, toArray } from "../hooks/Usevillaquery";
+import {
+  useVillaList,
+  formatRupiah,
+  toArray,
+} from "../hooks/Usevillaquery";
 import {
   BOOKING_PATH,
   errorText,
-  extractBooking,
   useCancelBooking,
 } from "../hooks/useBooking";
 import { loadSnap } from "../hooks/useSnap";
@@ -69,9 +76,6 @@ const seasonKey = (s) => {
   return ALIAS[k] ?? k;
 };
 
-const pad = (n) => String(n).padStart(2, "0");
-const toISO = (d) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const dayTypeOf = (d) =>
   [5, 6, 0].includes(d.getDay()) ? "weekend" : "weekday";
 
@@ -116,6 +120,7 @@ export default function BookingAddonPage() {
     }
     return readJson(DRAFT_KEY);
   });
+
   const [selectedAddons, setSelectedAddons] = useState(
     () => readJson(ADDONS_KEY) ?? {},
   );
@@ -123,22 +128,45 @@ export default function BookingAddonPage() {
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState("");
 
-  const [paymentType, setPaymentType] = useState("full");
-  const [visitorCount, setVisitorCount] = useState(
+  // Input form sesuai payload request
+  const [guestCount, setGuestCount] = useState(
     () => draft?.search?.guestCount || 1,
   );
+  const [visitorCount, setVisitorCount] = useState(
+    () => draft?.search?.overnightGuestCount || draft?.search?.guestCount || 1,
+  );
+  const [reasonId, setReasonId] = useState(
+    () =>
+      draft?.search?.purpose && draft.search.purpose !== "lainnya"
+        ? String(draft.search.purpose)
+        : "",
+  );
+  const [paymentType, setPaymentType] = useState("full");
+
+  // State Voucher
+  const [voucherInput, setVoucherInput] = useState("");
+  const [appliedVoucher, setAppliedVoucher] = useState(null);
+  const [checkingVoucher, setCheckingVoucher] = useState(false);
+  const [voucherError, setVoucherError] = useState("");
 
   const unit = draft?.unit;
   const search = draft?.search;
   const locked = Boolean(created);
   const nights = countNights(search?.startDate, search?.endDate);
 
-  // Pengecekan kapasitas (hanya untuk peringatan, tidak memblokir tombol)
+  // Ambil daftar keperluan (reasons)
+  const { data: reasonItems = [] } = useVillaList("reasons", {
+    query: "unpage=true",
+  });
+
+  const activeReasonId = reasonId || String(reasonItems?.[0]?.id ?? "");
+
+  // Pengecekan kapasitas (munculkan alert peringatan, tapi tombol tetap bisa diklik)
   const maxCapacity = Number(unit?.max_capacity);
   const isOverCapacity =
-    Number(visitorCount) > 0 &&
     Number.isFinite(maxCapacity) &&
-    Number(visitorCount) > maxCapacity;
+    maxCapacity > 0 &&
+    (Number(guestCount) > maxCapacity || Number(visitorCount) > maxCapacity);
 
   useEffect(() => {
     writeJson(ADDONS_KEY, selectedAddons);
@@ -169,15 +197,6 @@ export default function BookingAddonPage() {
     retry: false,
     queryFn: async () => {
       const resp = await get("seasons?unpage=true");
-      if (!resp.status) throw new Error(errorText(resp.error));
-      return resp?.data?.data;
-    },
-  });
-
-  const { data: application } = useQuery({
-    queryKey: ["application"],
-    queryFn: async () => {
-      const resp = await get("application");
       if (!resp.status) throw new Error(errorText(resp.error));
       return resp?.data?.data;
     },
@@ -250,7 +269,130 @@ export default function BookingAddonPage() {
   );
 
   const addonTotal = chosenAddons.reduce((s, a) => s + a.subtotal, 0);
-  const grandTotal = rent.total + addonTotal;
+  const subTotalBeforeDiscount = rent.total + addonTotal;
+
+  // Hitung potongan voucher secara dinamis di FE
+  const voucherCalc = useMemo(() => {
+    if (!appliedVoucher) return { discount: 0, ineligibleReason: "" };
+
+    const minBooking = Number(appliedVoucher.min_booking_amount) || 0;
+    if (minBooking > 0 && rent.total < minBooking) {
+      return {
+        discount: 0,
+        ineligibleReason: `Minimal sewa villa ${formatRupiah(minBooking)} (tidak termasuk add-on).`,
+      };
+    }
+
+    const val = Number(appliedVoucher.discount_value) || 0;
+    let discount = 0;
+
+    if (appliedVoucher.discount_type === "percent") {
+      discount = Math.round((rent.total * val) / 100);
+      const maxDisc = Number(appliedVoucher.max_discount) || 0;
+      if (maxDisc > 0 && discount > maxDisc) {
+        discount = maxDisc;
+      }
+    } else {
+      discount = val;
+    }
+
+    discount = Math.min(discount, rent.total);
+    return { discount, ineligibleReason: "" };
+  }, [appliedVoucher, rent.total]);
+
+  // Total keseluruhan setelah potongan voucher
+  const grandTotal = Math.max(0, subTotalBeforeDiscount - voucherCalc.discount);
+
+  // Kalkulasi Deposit 10% dari harga total jika paymentType === "deposit"
+  const isDeposit = paymentType === "deposit";
+  const depositAmount = isDeposit ? Math.round(grandTotal * 0.1) : grandTotal;
+  const remainingAmount = isDeposit ? Math.max(0, grandTotal - depositAmount) : 0;
+
+  // Cek ketersediaan voucher via GET vouchers?unpage=true
+  const handleCheckVoucher = async () => {
+    const code = voucherInput.trim().toUpperCase();
+    if (!code) {
+      setVoucherError("Masukkan kode voucher terlebih dahulu.");
+      return;
+    }
+
+    setCheckingVoucher(true);
+    setVoucherError("");
+
+    try {
+      const resp = await get("vouchers?unpage=true");
+      if (!resp.status) {
+        throw new Error(errorText(resp.error));
+      }
+
+      const list = Array.isArray(resp.data?.data)
+        ? resp.data.data
+        : toArray(resp.data);
+
+      const found = list.find(
+        (v) => String(v?.code ?? "").trim().toUpperCase() === code,
+      );
+
+      if (!found) {
+        setAppliedVoucher(null);
+        setVoucherError("Kode voucher tidak ditemukan.");
+        return;
+      }
+
+      if (!found.is_active) {
+        setAppliedVoucher(null);
+        setVoucherError("Kode voucher sedang tidak aktif.");
+        return;
+      }
+
+      const now = new Date();
+      if (found.starts_at && now < new Date(found.starts_at)) {
+        setAppliedVoucher(null);
+        setVoucherError("Kode voucher belum memasuki masa berlaku.");
+        return;
+      }
+
+      if (found.expires_at && now > new Date(found.expires_at)) {
+        setAppliedVoucher(null);
+        setVoucherError("Kode voucher sudah kedaluwarsa.");
+        return;
+      }
+
+      if (
+        found.usage_limit !== null &&
+        found.usage_limit !== undefined &&
+        Number(found.used_count ?? 0) >= Number(found.usage_limit)
+      ) {
+        setAppliedVoucher(null);
+        setVoucherError("Kuota pemakaian voucher sudah habis.");
+        return;
+      }
+
+      const minBooking = Number(found.min_booking_amount) || 0;
+      if (minBooking > 0 && rent.total < minBooking) {
+        setAppliedVoucher(null);
+        setVoucherError(
+          `Minimal harga booking untuk voucher ini adalah ${formatRupiah(minBooking)} (tidak termasuk add-on).`,
+        );
+        return;
+      }
+
+      setAppliedVoucher(found);
+      setVoucherInput(found.code);
+      toast.success(`Voucher ${found.code} berhasil diterapkan!`);
+    } catch (err) {
+      setAppliedVoucher(null);
+      setVoucherError(errorText(err) || "Gagal memeriksa kode voucher.");
+    } finally {
+      setCheckingVoucher(false);
+    }
+  };
+
+  const handleRemoveVoucher = () => {
+    setAppliedVoucher(null);
+    setVoucherInput("");
+    setVoucherError("");
+  };
 
   const clearAll = ({ keepCreated = false } = {}) => {
     writeJson(DRAFT_KEY, null);
@@ -259,14 +401,14 @@ export default function BookingAddonPage() {
   };
 
   const validate = () => {
-    const reasonId = Number(search.purpose);
-    const guests = Number(search.guestCount);
+    const rId = Number(activeReasonId);
+    const guests = Number(guestCount);
     const visitors = Number(visitorCount);
     if (!unit?.id) return "Tipe villa tidak valid. Ulangi pencarian.";
     if (!search.startDate || !search.endDate || !(nights > 0))
       return "Tanggal menginap tidak valid.";
-    if (!Number.isInteger(reasonId) || reasonId <= 0)
-      return "Alasan menginap belum dipilih. Ubah pencarian Anda.";
+    if (!Number.isInteger(rId) || rId <= 0)
+      return "Keperluan menginap wajib dipilih.";
     if (!Number.isInteger(guests) || guests < 1)
       return "Jumlah tamu minimal 1 orang.";
     if (!Number.isInteger(visitors) || visitors < 1)
@@ -275,24 +417,36 @@ export default function BookingAddonPage() {
   };
 
   const handlePayWithSnap = async () => {
+    const problem = validate();
+    if (problem) {
+      setPayError(problem);
+      toast.error(problem);
+      return;
+    }
+
     try {
       setPayError("");
       setPaying(true);
 
-      // 1. Kirim request pemesanan ke backend
-      const resp = await post(BOOKING_PATH, {
-        rental_option_id: unit.id,
+      const payload = {
         check_in_date: search.startDate,
         check_out_date: search.endDate,
-        reason_id: Number(search.purpose),
-        guest_count: Number(search.guestCount),
+        guest_count: Number(guestCount),
         visitor_count: Number(visitorCount),
+        reason_id: Number(activeReasonId),
+        rental_option_id: Number(unit.id),
         payment_type: paymentType,
         booking_addons: chosenAddons.map((a) => ({
-          addon_id: a.id,
-          quantity: a.quantity,
+          addon_id: Number(a.id),
+          quantity: Number(a.quantity),
         })),
-      });
+      };
+
+      if (appliedVoucher?.code && !voucherCalc.ineligibleReason) {
+        payload.voucher_code = appliedVoucher.code;
+      }
+
+      const resp = await post(BOOKING_PATH, payload);
 
       setPaying(false);
 
@@ -306,7 +460,6 @@ export default function BookingAddonPage() {
         return;
       }
 
-      // 2. Ambil data booking dan snap_token dari struktur baru
       const bookingData = resp.data?.data ?? resp.data;
       const snapToken =
         bookingData?.payments?.[0]?.snap_token || bookingData?.snap_token;
@@ -316,7 +469,6 @@ export default function BookingAddonPage() {
         return;
       }
 
-      // Simpan objek booking ke state/storage untuk referensi halaman sukses/pending
       setCreated(bookingData);
       writeJson(CREATED_KEY, bookingData);
 
@@ -324,26 +476,11 @@ export default function BookingAddonPage() {
       const goTo = (path) =>
         navigate(path, { state: { booking: bookingData } });
 
-      // 3. Panggil Midtrans Snap Popup
       snap.pay(snapToken, {
-        onSuccess: async () => {
+        onSuccess: () => {
           toast.success("Pembayaran berhasil!");
           clearAll({ keepCreated: true });
-
-          try {
-            // Mengambil data dinamis langsung dari payload/data pesanan
-            const bookingCode = bookingData?.id ? `#${bookingData.id}` : "";
-            const messageText = `Halo Admin, pembayaran untuk pesanan villa ${bookingCode} dengan total *${formatRupiah(grandTotal)}* telah berhasil dilakukan. Mohon segera diproses ya!`;
-
-            await post("whatsapp/send-text", {
-              message: messageText,
-              phone: application?.phone_number,
-            });
-            goTo("/booking/success");
-          } catch (err) {
-            console.error("Gagal mengirim WhatsApp:", err);
-          }
-
+          goTo("/booking/success");
         },
         onPending: () => {
           toast.info("Menunggu pembayaran selesai.");
@@ -423,12 +560,12 @@ export default function BookingAddonPage() {
             <div>
               <span className="va-eyebrow">Langkah 2 dari 2</span>
               <h1 className="va-page-hero__title">
-                Tambah add-on & Pembayaran
+                Lengkapi Data, Add-on &amp; Pembayaran
               </h1>
             </div>
             <p className="va-lead">
-              Lengkapi kebutuhan menginap Anda, tentukan jumlah pengunjung, dan
-              jenis pembayaran.
+              Isi detail tamu, keperluan menginap, pilih add-on, dan terapkan
+              kode voucher jika tersedia.
             </p>
           </div>
         </div>
@@ -436,15 +573,8 @@ export default function BookingAddonPage() {
 
       <section className="va-paper va-section">
         <div className="va-wrap va-co">
-          {/* Kiri */}
+          {/* Kolom Kiri */}
           <div>
-            <div className="va-co__head">
-              <h2 className="va-h3">Pilih add-on</h2>
-              <span className="va-text">
-                {Object.keys(selectedAddons).length} jenis dipilih
-              </span>
-            </div>
-
             {locked && (
               <div
                 className="va-alert"
@@ -459,6 +589,7 @@ export default function BookingAddonPage() {
               </div>
             )}
 
+            {/* Form Detail Tamu, Keperluan & Pembayaran */}
             <div
               className="va-paper"
               style={{
@@ -472,7 +603,7 @@ export default function BookingAddonPage() {
                 className="va-h3"
                 style={{ fontSize: "1.1rem", marginBottom: "1rem" }}
               >
-                Detail Pengunjung & Pembayaran
+                Detail Tamu, Keperluan &amp; Pembayaran
               </h3>
 
               <div
@@ -484,19 +615,65 @@ export default function BookingAddonPage() {
                 }}
               >
                 <div className="va-field">
+                  <label className="va-label" htmlFor="guest-count">
+                    Jumlah Tamu Menginap
+                  </label>
+                  <input
+                    id="guest-count"
+                    type="number"
+                    min="1"
+                    max="100"
+                    className="va-input"
+                    value={guestCount}
+                    disabled={locked}
+                    onChange={(e) => setGuestCount(e.target.value)}
+                  />
+                </div>
+
+                <div className="va-field">
                   <label className="va-label" htmlFor="visitor-count">
-                    Jumlah Pengunjung
+                    Total Pengunjung (Visitor)
                   </label>
                   <input
                     id="visitor-count"
                     type="number"
                     min="1"
-                    max="50"
+                    max="100"
                     className="va-input"
                     value={visitorCount}
                     disabled={locked}
                     onChange={(e) => setVisitorCount(e.target.value)}
                   />
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: "1rem",
+                }}
+              >
+                <div className="va-field">
+                  <label className="va-label" htmlFor="reason-id">
+                    Keperluan Menginap
+                  </label>
+                  <div className="va-select">
+                    <select
+                      id="reason-id"
+                      className="va-input"
+                      value={activeReasonId}
+                      disabled={locked}
+                      onChange={(e) => setReasonId(e.target.value)}
+                    >
+                      {reasonItems.map((r) => (
+                        <option key={r.id} value={String(r.id)}>
+                          {r.text}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown size={18} strokeWidth={1.5} />
+                  </div>
                 </div>
 
                 <div className="va-field">
@@ -511,12 +688,37 @@ export default function BookingAddonPage() {
                       disabled={locked}
                       onChange={(e) => setPaymentType(e.target.value)}
                     >
-                      <option value="full">Full Payment (Lunas)</option>
-                      <option value="deposit">Deposit (DP)</option>
+                      <option value="full">Full Payment (Lunas 100%)</option>
+                      <option value="deposit">Deposit (DP 10%)</option>
                     </select>
+                    <ChevronDown size={18} strokeWidth={1.5} />
                   </div>
                 </div>
               </div>
+
+              {isOverCapacity && (
+                <div
+                  className="va-alert"
+                  role="alert"
+                  style={{ marginTop: "1rem" }}
+                >
+                  <AlertCircle size={16} style={{ flexShrink: 0 }} />
+                  <span>
+                    Perhatian: Jumlah tamu/pengunjung melebihi kapasitas normal
+                    unit ({maxCapacity} orang). Tidak semua tamu akan
+                    mendapatkan tempat tidur, namun Anda tetap dapat melanjutkan
+                    pemesanan.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Daftar Add-on */}
+            <div className="va-co__head">
+              <h2 className="va-h3">Pilih add-on</h2>
+              <span className="va-text">
+                {Object.keys(selectedAddons).length} jenis dipilih
+              </span>
             </div>
 
             {addons.length === 0 ? (
@@ -591,6 +793,7 @@ export default function BookingAddonPage() {
             )}
           </div>
 
+          {/* Kolom Kanan: Ringkasan Pesanan & Voucher */}
           <aside className="va-co__summary" aria-label="Ringkasan pesanan">
             <h2 className="va-h3">Ringkasan pesanan</h2>
 
@@ -612,33 +815,114 @@ export default function BookingAddonPage() {
                 <dd>{stayLabel(nights)}</dd>
               </div>
               <div>
-                <dt>Estimasi tamu</dt>
+                <dt>Tamu / Pengunjung</dt>
                 <dd>
-                  {Number(search.guestCount) > 0
-                    ? `${search.guestCount} orang`
-                    : "-"}
+                  {guestCount} tamu · {visitorCount} pengunjung
                 </dd>
               </div>
               <div>
-                <dt>Jumlah pengunjung</dt>
-                <dd>{visitorCount} orang</dd>
-              </div>
-              <div>
                 <dt>Tipe bayar</dt>
-                <dd style={{ textTransform: "capitalize" }}>{paymentType}</dd>
+                <dd style={{ textTransform: "capitalize" }}>
+                  {isDeposit ? "Deposit (DP 10%)" : "Full Payment"}
+                </dd>
               </div>
             </dl>
 
-            {isOverCapacity && (
+            {/* Input & Cek Kode Voucher */}
+            <div className="va-sum__block">
+              <label className="va-label" htmlFor="voucher-code">
+                Kode Voucher
+              </label>
               <div
-                className="va-alert"
-                role="alert"
-                style={{ marginBottom: "1rem" }}
+                style={{
+                  display: "flex",
+                  gap: "0.5rem",
+                  marginTop: "0.4rem",
+                }}
               >
-                <AlertCircle size={16} />
-                <span>Max capacity is {maxCapacity} guest</span>
+                <input
+                  id="voucher-code"
+                  type="text"
+                  className="va-input"
+                  placeholder="cth. TESVOUCHER2"
+                  value={voucherInput}
+                  disabled={locked || checkingVoucher || Boolean(appliedVoucher)}
+                  onChange={(e) => {
+                    setVoucherInput(e.target.value.toUpperCase());
+                    setVoucherError("");
+                  }}
+                />
+                {appliedVoucher ? (
+                  <button
+                    type="button"
+                    className="va-btn va-btn--ghost"
+                    disabled={locked}
+                    onClick={handleRemoveVoucher}
+                    title="Hapus voucher"
+                    style={{ flexShrink: 0 }}
+                  >
+                    <X size={16} /> Hapus
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="va-btn va-btn--ghost"
+                    disabled={locked || checkingVoucher || !voucherInput.trim()}
+                    onClick={handleCheckVoucher}
+                    style={{ flexShrink: 0 }}
+                  >
+                    {checkingVoucher ? (
+                      <Loader2 size={16} className="va-spin" />
+                    ) : (
+                      "Cek Voucher"
+                    )}
+                  </button>
+                )}
               </div>
-            )}
+
+              {voucherError && (
+                <p
+                  className="va-error"
+                  style={{ marginTop: "0.4rem", fontSize: "0.82rem" }}
+                >
+                  {voucherError}
+                </p>
+              )}
+
+              {appliedVoucher && (
+                <div
+                  style={{
+                    marginTop: "0.5rem",
+                    padding: "0.5rem 0.75rem",
+                    borderRadius: "8px",
+                    background: "rgba(22, 163, 74, 0.1)",
+                    color: "#15803d",
+                    fontSize: "0.82rem",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.4rem",
+                  }}
+                >
+                  <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
+                  <span>
+                    Voucher <strong>{appliedVoucher.code}</strong> tersedia (
+                    {appliedVoucher.discount_type === "percent"
+                      ? `Diskon ${appliedVoucher.discount_value}%`
+                      : `Potongan ${formatRupiah(appliedVoucher.discount_value)}`}
+                    )
+                  </span>
+                </div>
+              )}
+
+              {voucherCalc.ineligibleReason && (
+                <p
+                  className="va-error"
+                  style={{ marginTop: "0.4rem", fontSize: "0.82rem" }}
+                >
+                  {voucherCalc.ineligibleReason}
+                </p>
+              )}
+            </div>
 
             <div className="va-sum__block">
               <span className="va-label">Rincian harga</span>
@@ -665,6 +949,36 @@ export default function BookingAddonPage() {
                     <dd>{formatRupiah(a.subtotal)}</dd>
                   </div>
                 ))}
+                {appliedVoucher && voucherCalc.discount > 0 && (
+                  <div style={{ color: "#15803d" }}>
+                    <dt style={{ display: "flex", alignItems: "center", gap: "0.3rem" }}>
+                      <Tag size={14} /> Diskon ({appliedVoucher.code})
+                    </dt>
+                    <dd>- {formatRupiah(voucherCalc.discount)}</dd>
+                  </div>
+                )}
+                {isDeposit && (
+                  <>
+                    <div
+                      style={{
+                        borderTop: "1px dashed rgba(0,0,0,0.12)",
+                        paddingTop: "0.5rem",
+                        marginTop: "0.25rem",
+                      }}
+                    >
+                      <dt>Total Keseluruhan</dt>
+                      <dd>
+                        <strong>{formatRupiah(grandTotal)}</strong>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="va-muted">Sisa Pelunasan (90%)</dt>
+                      <dd className="va-muted">
+                        {formatRupiah(remainingAmount)}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
               <p className="va-note" style={{ margin: 0 }}>
                 Tarif dihitung per hari, termasuk hari check-in dan hari
@@ -689,8 +1003,31 @@ export default function BookingAddonPage() {
             )}
 
             <div className="va-sum__total">
-              <span>Total</span>
-              <strong className="va-price">{formatRupiah(grandTotal)}</strong>
+              <span>{isDeposit ? "Bayar Deposit (10%)" : "Total"}</span>
+              <div style={{ textAlign: "right" }}>
+                {!isDeposit && voucherCalc.discount > 0 && (
+                  <div
+                    className="va-muted"
+                    style={{
+                      fontSize: "0.85rem",
+                      textDecoration: "line-through",
+                    }}
+                  >
+                    {formatRupiah(subTotalBeforeDiscount)}
+                  </div>
+                )}
+                {isDeposit && (
+                  <div
+                    className="va-muted"
+                    style={{ fontSize: "0.8rem" }}
+                  >
+                    10% dari {formatRupiah(grandTotal)}
+                  </div>
+                )}
+                <strong className="va-price">
+                  {formatRupiah(depositAmount)}
+                </strong>
+              </div>
             </div>
             <p className="va-note" style={{ margin: 0 }}>
               Total akhir dihitung ulang oleh server saat pesanan dibuat.
@@ -710,6 +1047,8 @@ export default function BookingAddonPage() {
                   </>
                 ) : created ? (
                   "Lanjutkan pembayaran"
+                ) : isDeposit ? (
+                  `Bayar Deposit (${formatRupiah(depositAmount)})`
                 ) : (
                   "Bayar sekarang"
                 )}
