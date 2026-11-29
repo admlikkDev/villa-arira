@@ -56,7 +56,7 @@ const errMsg = (e) => {
 
 function EventModal({ config, onClose }) {
     const { mode, pkg } = config;
-    const { get, post } = useFetch();
+    const { post } = useFetch();
     const { user } = useAuth();
 
     const today = new Date();
@@ -90,7 +90,7 @@ function EventModal({ config, onClose }) {
     const startAt = start ? `${start} ${startTime}` : '';
     const endAt = endEff ? `${endEff} ${endTime}` : '';
     const durationMs = start ? new Date(`${endEff}T${endTime}:00`) - new Date(`${start}T${startTime}:00`) : 0;
-    const hours = durationMs > 0 ? Math.ceil(durationMs / 3600000) : 0;
+    const hours = durationMs > 0 ? Math.max(1, Math.ceil(durationMs / 3600000)) : 0;
 
     const price = Number(pkg?.price);
     const estimate =
@@ -113,30 +113,13 @@ function EventModal({ config, onClose }) {
     const validate = () => {
         if (!start) return 'Pilih tanggal acara terlebih dahulu.';
         if (!(durationMs > 0)) return 'Jam selesai harus setelah jam mulai.';
-        if (!(guests >= 1)) return 'Jumlah tamu minimal 1.';
-        if (maxCap && guests > maxCap) return `Jumlah tamu melebihi kapasitas paket (${maxCap} orang).`;
+        if (!(Number(guests) >= 1)) return 'Jumlah tamu minimal 1.';
+        if (maxCap && Number(guests) > maxCap) return `Jumlah tamu melebihi kapasitas paket (${maxCap} orang).`;
         if (isRequestMode && !title.trim()) return 'Judul acara wajib diisi.';
         if (isRequestMode && !description.trim()) return 'Deskripsi acara wajib diisi.';
         if (mode === 'custom' && !(Number(budget) > 0)) return 'Masukkan budget yang valid.';
         return '';
     };
-
-    // const sendAdminNotification = async (actionType, packageName) => {
-    //     try {
-    //         const appResp = await get('application');
-    //         const appData = appResp.data?.data ?? appResp.data;
-    //         const adminPhone = appData?.phone_number || appData?.phone || '0895334886338';
-
-    //         const waMessage = `Halo Admin Villa Arira, ada ${actionType} baru untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon dicek. Terima kasih!`;
-
-    //         await post('whatsapp/send-text', {
-    //             message: waMessage,
-    //             phone: adminPhone,
-    //         });
-    //     } catch (err) {
-    //         console.error('Gagal mengirim notifikasi WhatsApp ke admin:', err);
-    //     }
-    // };
 
     const submit = async (e) => {
         e.preventDefault();
@@ -191,23 +174,23 @@ function EventModal({ config, onClose }) {
         }
 
         const responseData = resp.data?.data ?? resp.data;
-        const packageName = pkg?.title || title || 'Paket Custom Event';
 
         if (mode === 'booking') {
-            const snapToken = responseData?.payment?.snap_token || responseData?.snap_token;
-            
+            const snapToken =
+                responseData?.payment?.snap_token ||
+                responseData?.payments?.[0]?.snap_token ||
+                responseData?.snap_token;
+
             if (snapToken) {
                 setSubmitting(false);
                 const snap = await loadSnap();
                 snap.pay(snapToken, {
-                    onSuccess: async () => {
+                    onSuccess: () => {
                         toast.success('Pembayaran berhasil!');
-                        // await sendAdminNotification('pemesanan event & pembayaran sukses', packageName);
                         setDone(true);
                     },
-                    onPending: async () => {
+                    onPending: () => {
                         toast.info('Menunggu pembayaran selesai.');
-                        // await sendAdminNotification('pemesanan event (menunggu pembayaran)', packageName);
                         setDone(true);
                     },
                     onError: () => toast.error('Pembayaran gagal.'),
@@ -217,8 +200,6 @@ function EventModal({ config, onClose }) {
             }
         }
 
-        // Untuk mode request / custom
-        // await sendAdminNotification('pengajuan request event', packageName);
         setSubmitting(false);
         toast.success('Permintaan event dikirim.');
         setDone(true);
@@ -275,7 +256,7 @@ function EventModal({ config, onClose }) {
                         <h3 className="va-h3">{mode === 'booking' ? 'Pemesanan terkirim' : 'Permintaan terkirim'}</h3>
                         <p className="va-text" style={{ maxWidth: '40ch' }}>
                             {mode === 'booking'
-                                ? 'Pemesanan event Anda sudah kami terima. Notifikasi telah dikirimkan ke admin.'
+                                ? 'Pemesanan event Anda sudah kami terima. Pantau statusnya di menu Riwayat Pesanan.'
                                 : 'Permintaan event Anda sudah kami terima. Admin akan menghubungi Anda untuk membahas penawaran.'}
                         </p>
                         <button type="button" className="va-btn" onClick={onClose}>Tutup</button>
@@ -439,7 +420,7 @@ export default function PaketVilla() {
     if (isError) return <SectionState tone="paper" label="Paket villa gagal dimuat" error={error.message} />;
 
     return (
-        <section id="paket" className="va-ink va-section">
+        <section id="paket" className="va-paper va-section">
             <div className="va-wrap">
                 <div className="va-head">
                     <div>

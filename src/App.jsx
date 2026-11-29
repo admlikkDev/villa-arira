@@ -44,6 +44,7 @@ import EventBookingIndex from "./views/Admin/Bookings/EventBooking";
 import EventRequestIndex from "./views/Admin/Bookings/RequestEventBooking";
 import AdminPanelLayout from "./views/layouts/AdminPanelLayout";
 import VouchersIndex from "./views/Admin/Vouchers/VouchersIndex";
+import TipeVillaDetailPage from "./views/RentalDetailPage";
 
 export default function App() {
   const { get } = useFetch();
@@ -130,7 +131,7 @@ export default function App() {
         },
         {
           path: "/tipe-villa/:id",
-          element: <RentalDetailPage />,
+          element: <TipeVillaDetailPage />,
         },
         {
           path: "/booking/success",

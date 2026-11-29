@@ -5,8 +5,6 @@ import { toast } from "sonner";
 import {
   ArrowRight,
   Calendar,
-  CheckCircle2,
-  Clock,
   CreditCard,
   Eye,
   FileText,
@@ -91,6 +89,8 @@ const LABEL = {
   cancelled: "Dibatalkan",
   expired: "Kedaluwarsa",
 };
+
+const PAID_STATUSES = ["paid", "settlement", "capture", "completed", "checked_in"];
 
 /* ==========================================================
    Keterkaitan event booking <-> event request
@@ -518,7 +518,7 @@ function EventBookingCard({
 /* ==========================================================
    3) Request event
    ========================================================== */
-function EventRequestCard({ raw, focused, onViewDetail }) {
+function EventRequestCard({ raw, focused, linkedBooking, onViewDetail }) {
   const queryClient = useQueryClient();
   const { put } = useFetch();
   const [confirming, setConfirming] = useState(false);
@@ -535,6 +535,31 @@ function EventRequestCard({ raw, focused, onViewDetail }) {
   const isCustom =
     raw.custom === true || (raw.budget != null && !pkgId && !pkgObj);
   const status = String(raw.status || "pending").toLowerCase();
+
+  // Cek apakah sudah dibayar dari status request, payment, maupun event booking terkait
+  const linkedStatus = String(linkedBooking?.status || "").toLowerCase();
+  const paymentStatus = String(
+    raw.payment_status || raw.payment?.status || "",
+  ).toLowerCase();
+  const hasPaidPayment = Array.isArray(raw.payments)
+    ? raw.payments.some((p) =>
+        PAID_STATUSES.includes(String(p.status || "").toLowerCase()),
+      )
+    : false;
+  const hasPaidLinkedPayment = Array.isArray(linkedBooking?.payments)
+    ? linkedBooking.payments.some((p) =>
+        PAID_STATUSES.includes(String(p.status || "").toLowerCase()),
+      )
+    : false;
+
+  const isPaid =
+    PAID_STATUSES.includes(status) ||
+    PAID_STATUSES.includes(linkedStatus) ||
+    PAID_STATUSES.includes(paymentStatus) ||
+    hasPaidPayment ||
+    hasPaidLinkedPayment;
+
+  const displayStatus = isPaid ? "paid" : status;
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: [EVENT_REQUESTS_KEY] });
@@ -574,8 +599,9 @@ function EventRequestCard({ raw, focused, onViewDetail }) {
   };
 
   const busy = paying || cancel.isPending;
-  const canPay = status === "approved";
-  const canCancelRequest = status === "pending" || status === "approved";
+  const canPay = status === "approved" && !isPaid;
+  const canCancelRequest =
+    !isPaid && (status === "pending" || status === "approved");
 
   const price = raw.price
     ? formatRupiah(raw.price)
@@ -606,7 +632,7 @@ function EventRequestCard({ raw, focused, onViewDetail }) {
         </span>
       }
       subtitle={`Diajukan: ${formatDateTime(raw.created_at)}`}
-      status={status}
+      status={displayStatus}
       fields={[
         ["Mulai acara", formatDateTime(raw.start_at)],
         ["Selesai acara", formatDateTime(raw.end_at)],
@@ -632,16 +658,25 @@ function EventRequestCard({ raw, focused, onViewDetail }) {
       note={
         confirming
           ? "Batalkan pengajuan acara ini?"
-          : canPay
-            ? "Pengajuan disetujui! Silakan lakukan pembayaran."
-            : status === "pending"
-              ? "Menunggu konfirmasi dan review dari admin."
-              : "Lihat detail pengajuan acara Anda."
+          : isPaid
+            ? "Pembayaran pengajuan acara telah diterima."
+            : canPay
+              ? "Pengajuan disetujui! Silakan lakukan pembayaran."
+              : status === "pending"
+                ? "Menunggu konfirmasi dan review dari admin."
+                : "Lihat detail pengajuan acara Anda."
       }
       actions={
         <>
           <DetailButton
-            onClick={() => onViewDetail({ type: "event-request", data: raw })}
+            onClick={() =>
+              onViewDetail({
+                type: "event-request",
+                data: raw,
+                linkedBooking,
+                isPaid,
+              })
+            }
           />
           {canPay && !confirming && (
             <button
@@ -811,6 +846,17 @@ export default function MyBookingsPage() {
     [eventBookings, eventRequests],
   );
 
+  const bookingByRequestId = useMemo(() => {
+    const map = new Map();
+    for (const eb of eventBookings) {
+      const req = linkedByBooking.get(eb.id);
+      if (req?.id != null) {
+        map.set(String(req.id), eb);
+      }
+    }
+    return map;
+  }, [eventBookings, linkedByBooking]);
+
   const { data: villaDetail, isFetching: fetchingVilla } = useQuery({
     queryKey: ["booking-detail", modalTarget?.data?.id],
     enabled: modalTarget?.type === "villa" && Boolean(modalTarget?.data?.id),
@@ -934,7 +980,9 @@ export default function MyBookingsPage() {
       : target?.type === "event-booking"
         ? String(target.data.status || "pending").toLowerCase()
         : target?.type === "event-request"
-          ? String(requestData?.status || "pending").toLowerCase()
+          ? target.isPaid
+            ? "paid"
+            : String(requestData?.status || "pending").toLowerCase()
           : "";
 
   const activeCreatedAt =
@@ -1026,6 +1074,7 @@ export default function MyBookingsPage() {
                   <EventRequestCard
                     key={er.id}
                     raw={er}
+                    linkedBooking={bookingByRequestId.get(String(er.id))}
                     focused={String(er.id) === String(focusRequestId)}
                     onViewDetail={setModalTarget}
                   />

@@ -43,7 +43,7 @@ export default function PricelistVilla() {
   }
 
   return (
-    <section id="pricelist" className="va-paper va-section">
+    <section id="pricelist" className="va-ink va-section">
       <div className="va-wrap">
         <div className="va-head">
           <h2 className="va-h2">Pricelist Villa Arira</h2>

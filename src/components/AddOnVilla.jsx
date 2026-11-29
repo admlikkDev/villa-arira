@@ -11,7 +11,7 @@ export default function AddOnVilla() {
     if (addons.length === 0) return null;
 
     return (
-        <section id="add-on" className="va-ink va-section">
+        <section id="add-on" className="va-paper va-section">
             <div className="va-wrap">
                 <div className="va-head">
                     <h2 className="va-h2">Add-on & fasilitas ekstra</h2>

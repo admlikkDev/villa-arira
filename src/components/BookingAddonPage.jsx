@@ -271,7 +271,7 @@ export default function BookingAddonPage() {
   const addonTotal = chosenAddons.reduce((s, a) => s + a.subtotal, 0);
   const subTotalBeforeDiscount = rent.total + addonTotal;
 
-  // Hitung potongan voucher secara dinamis di FE
+  // Hitung potongan dari hasil response vouchers/validate
   const voucherCalc = useMemo(() => {
     if (!appliedVoucher) return { discount: 0, ineligibleReason: "" };
 
@@ -280,6 +280,21 @@ export default function BookingAddonPage() {
       return {
         discount: 0,
         ineligibleReason: `Minimal sewa villa ${formatRupiah(minBooking)} (tidak termasuk add-on).`,
+      };
+    }
+
+    // Jika server langsung mengirim nominal diskon terhitung saat amount sama
+    const directDiscount = Number(
+      appliedVoucher.discount_amount ?? appliedVoucher.discount ?? NaN,
+    );
+    if (
+      Number.isFinite(directDiscount) &&
+      directDiscount >= 0 &&
+      Number(appliedVoucher.validated_amount) === Number(rent.total)
+    ) {
+      return {
+        discount: Math.min(directDiscount, rent.total),
+        ineligibleReason: "",
       };
     }
 
@@ -292,8 +307,10 @@ export default function BookingAddonPage() {
       if (maxDisc > 0 && discount > maxDisc) {
         discount = maxDisc;
       }
-    } else {
+    } else if (val > 0) {
       discount = val;
+    } else if (Number.isFinite(directDiscount) && directDiscount > 0) {
+      discount = directDiscount;
     }
 
     discount = Math.min(discount, rent.total);
@@ -308,7 +325,7 @@ export default function BookingAddonPage() {
   const depositAmount = isDeposit ? Math.round(grandTotal * 0.1) : grandTotal;
   const remainingAmount = isDeposit ? Math.max(0, grandTotal - depositAmount) : 0;
 
-  // Cek ketersediaan voucher via GET vouchers?unpage=true
+  // Validasi voucher via POST vouchers/validate
   const handleCheckVoucher = async () => {
     const code = voucherInput.trim().toUpperCase();
     if (!code) {
@@ -320,69 +337,47 @@ export default function BookingAddonPage() {
     setVoucherError("");
 
     try {
-      const resp = await get("vouchers?unpage=true");
+      const resp = await post("vouchers/validate", {
+        amount: Number(rent.total),
+        code,
+      });
+
       if (!resp.status) {
-        throw new Error(errorText(resp.error));
-      }
-
-      const list = Array.isArray(resp.data?.data)
-        ? resp.data.data
-        : toArray(resp.data);
-
-      const found = list.find(
-        (v) => String(v?.code ?? "").trim().toUpperCase() === code,
-      );
-
-      if (!found) {
-        setAppliedVoucher(null);
-        setVoucherError("Kode voucher tidak ditemukan.");
-        return;
-      }
-
-      if (!found.is_active) {
-        setAppliedVoucher(null);
-        setVoucherError("Kode voucher sedang tidak aktif.");
-        return;
-      }
-
-      const now = new Date();
-      if (found.starts_at && now < new Date(found.starts_at)) {
-        setAppliedVoucher(null);
-        setVoucherError("Kode voucher belum memasuki masa berlaku.");
-        return;
-      }
-
-      if (found.expires_at && now > new Date(found.expires_at)) {
-        setAppliedVoucher(null);
-        setVoucherError("Kode voucher sudah kedaluwarsa.");
-        return;
-      }
-
-      if (
-        found.usage_limit !== null &&
-        found.usage_limit !== undefined &&
-        Number(found.used_count ?? 0) >= Number(found.usage_limit)
-      ) {
-        setAppliedVoucher(null);
-        setVoucherError("Kuota pemakaian voucher sudah habis.");
-        return;
-      }
-
-      const minBooking = Number(found.min_booking_amount) || 0;
-      if (minBooking > 0 && rent.total < minBooking) {
         setAppliedVoucher(null);
         setVoucherError(
-          `Minimal harga booking untuk voucher ini adalah ${formatRupiah(minBooking)} (tidak termasuk add-on).`,
+          errorText(resp.error) || "Kode voucher tidak valid atau tidak dapat digunakan.",
         );
         return;
       }
 
-      setAppliedVoucher(found);
-      setVoucherInput(found.code);
-      toast.success(`Voucher ${found.code} berhasil diterapkan!`);
+      const body = resp.data?.data ?? resp.data ?? {};
+      const voucherObj = body.voucher ?? body;
+
+      if (body.valid === false || voucherObj.valid === false) {
+        setAppliedVoucher(null);
+        setVoucherError(
+          body.message || voucherObj.message || "Kode voucher tidak valid.",
+        );
+        return;
+      }
+
+      const normalizedVoucher = {
+        ...voucherObj,
+        code: voucherObj.code ?? body.code ?? code,
+        discount_amount:
+          body.discount_amount ??
+          body.discount ??
+          voucherObj.discount_amount ??
+          voucherObj.discount,
+        validated_amount: Number(rent.total),
+      };
+
+      setAppliedVoucher(normalizedVoucher);
+      setVoucherInput(normalizedVoucher.code);
+      toast.success(`Voucher ${normalizedVoucher.code} berhasil diterapkan!`);
     } catch (err) {
       setAppliedVoucher(null);
-      setVoucherError(errorText(err) || "Gagal memeriksa kode voucher.");
+      setVoucherError(errorText(err) || "Gagal memvalidasi kode voucher.");
     } finally {
       setCheckingVoucher(false);
     }
@@ -905,11 +900,14 @@ export default function BookingAddonPage() {
                 >
                   <CheckCircle2 size={15} style={{ flexShrink: 0 }} />
                   <span>
-                    Voucher <strong>{appliedVoucher.code}</strong> tersedia (
+                    Voucher <strong>{appliedVoucher.code}</strong> tersedia
                     {appliedVoucher.discount_type === "percent"
-                      ? `Diskon ${appliedVoucher.discount_value}%`
-                      : `Potongan ${formatRupiah(appliedVoucher.discount_value)}`}
-                    )
+                      ? ` (Diskon ${appliedVoucher.discount_value}%)`
+                      : appliedVoucher.discount_value
+                        ? ` (Potongan ${formatRupiah(appliedVoucher.discount_value)})`
+                        : voucherCalc.discount > 0
+                          ? ` (Potongan ${formatRupiah(voucherCalc.discount)})`
+                          : ""}
                   </span>
                 </div>
               )}

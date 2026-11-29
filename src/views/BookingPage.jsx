@@ -4,6 +4,7 @@ import PaketVilla from "../components/PaketVilla";
 import AddOnVilla from "../components/AddOnVilla";
 // import FaqVilla from "../components/FaqVilla";
 import "../assets/styles/villa.css";
+import PilihanSewa from "../components/PilihanSewa";
 
 // Alur keputusan: pilih tanggal -> lihat harga -> pilih paket -> tambah add-on -> FAQ
 export default function BookingPage() {
@@ -24,6 +25,7 @@ export default function BookingPage() {
         </div>
       </header>
       {/* <hr />  */}
+      <PilihanSewa />
       <PricelistVilla />
       <AddOnVilla />
       <CekJadwal />

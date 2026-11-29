@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
     AlertCircle,
-    ArrowUpRight,
     BedDouble,
     ChevronLeft,
     ChevronRight,
@@ -14,17 +13,15 @@ import {
     Play,
     X,
     Calendar,
-    Users,
-    Clock,
     Loader2,
     Check,
     Minus,
     Plus,
-    Sparkles,
 } from 'lucide-react';
 import useFetch from '../hooks/useFetch';
 import { useAuth } from '../hooks/useAuth';
 import { formatRupiah } from '../hooks/Usevillaquery';
+import { loadSnap } from '../hooks/useSnap';
 import '../assets/styles/villa.css';
 
 const WEDDING_ENDPOINT = 'galleries?unpage=true';
@@ -63,11 +60,16 @@ const errMsg = (e) => {
 
 function EventModal({ config, onClose }) {
     const { mode, pkg } = config;
-    const { post, get } = useFetch();
+    const { post } = useFetch();
     const { user } = useAuth();
 
     const today = new Date();
     const todayISO = toISO(today.getFullYear(), today.getMonth(), today.getDate());
+
+    // Tentukan apakah harus lewat endpoint my-event-requests
+    const requiresApproval = Boolean(pkg?.requires_approval);
+    const effectiveMode = mode === 'custom' ? 'custom' : requiresApproval ? 'request' : 'booking';
+    const isRequestMode = effectiveMode === 'request' || effectiveMode === 'custom';
 
     const [month, setMonth] = useState(new Date(today.getFullYear(), today.getMonth(), 1));
     const [start, setStart] = useState('');
@@ -97,13 +99,12 @@ function EventModal({ config, onClose }) {
     const startAt = start ? `${start} ${startTime}` : '';
     const endAt = endEff ? `${endEff} ${endTime}` : '';
     const durationMs = start ? new Date(`${endEff}T${endTime}:00`) - new Date(`${start}T${startTime}:00`) : 0;
-    const hours = durationMs > 0 ? Math.ceil(durationMs / 3600000) : 0;
+    const hours = durationMs > 0 ? Math.max(1, Math.ceil(durationMs / 3600000)) : 0;
 
     const price = Number(pkg?.price);
     const estimate =
         pkg && Number.isFinite(price) ? (pkg.type === 'per_hour' ? price * hours : price) : null;
     const maxCap = Number(pkg?.max_capacity) || 0;
-    const isRequestMode = mode === 'request' || mode === 'custom';
 
     const pickDate = (d) => {
         setError('');
@@ -120,11 +121,11 @@ function EventModal({ config, onClose }) {
     const validate = () => {
         if (!start) return 'Pilih tanggal acara terlebih dahulu.';
         if (!(durationMs > 0)) return 'Jam selesai harus setelah jam mulai.';
-        if (!(guests >= 1)) return 'Jumlah tamu minimal 1.';
-        if (maxCap && guests > maxCap) return `Jumlah tamu melebihi kapasitas paket (${maxCap} orang).`;
+        if (!(Number(guests) >= 1)) return 'Jumlah tamu minimal 1.';
+        if (maxCap && Number(guests) > maxCap) return `Jumlah tamu melebihi kapasitas paket (${maxCap} orang).`;
         if (isRequestMode && !title.trim()) return 'Judul acara wajib diisi.';
         if (isRequestMode && !description.trim()) return 'Deskripsi acara wajib diisi.';
-        if (mode === 'custom' && !(Number(budget) > 0)) return 'Masukkan budget yang valid.';
+        if (effectiveMode === 'custom' && !(Number(budget) > 0)) return 'Masukkan budget yang valid.';
         return '';
     };
 
@@ -136,32 +137,36 @@ function EventModal({ config, onClose }) {
             return;
         }
 
-        const base = {
-            start_at: startAt,
-            end_at: endAt,
-            guest_count: Number(guests),
-        };
-
-        let endpoint = BOOKING_ENDPOINT;
+        let endpoint;
         let payload;
 
-        // Cek apakah paket memerlukan approval atau jika mode custom
-        const requiresApproval = pkg?.requires_approval === true || mode === 'custom';
-
-        if (mode === 'booking' && !requiresApproval) {
+        if (effectiveMode === 'booking') {
             endpoint = BOOKING_ENDPOINT;
             payload = {
-                ...base,
+                start_at: startAt,
+                end_at: endAt,
+                guest_count: Number(guests),
+                villa_package_id: Number(pkg.id),
+            };
+        } else if (effectiveMode === 'request') {
+            endpoint = REQUEST_ENDPOINT;
+            payload = {
+                title: title.trim(),
+                description: description.trim(),
+                start_at: startAt,
+                end_at: endAt,
+                guest_count: Number(guests),
                 villa_package_id: Number(pkg.id),
             };
         } else {
             endpoint = REQUEST_ENDPOINT;
             payload = {
-                title: title.trim() || pkg?.title || 'Wedding Request',
-                description: description.trim() || 'Pengajuan pemesanan paket wedding yang memerlukan approval.',
-                ...base,
-                ...(pkg?.id ? { villa_package_id: Number(pkg.id) } : {}),
-                ...(mode === 'custom' && budget ? { budget: Number(budget) } : {}),
+                title: title.trim(),
+                description: description.trim(),
+                start_at: startAt,
+                end_at: endAt,
+                guest_count: Number(guests),
+                budget: Number(budget),
             };
         }
 
@@ -176,25 +181,39 @@ function EventModal({ config, onClose }) {
             return;
         }
 
-        // try {
-        //     const appResp = await get('application');
-        //     const appData = appResp.data?.data ?? appResp.data;
-        //     const adminPhone = appData?.phone_number ;
+        const responseData = resp.data?.data ?? resp.data;
 
-        //     const actionType = endpoint === REQUEST_ENDPOINT ? 'pengajuan request' : 'pemesanan';
-        //     const packageName = pkg?.title || title || 'Paket Custom Wedding';
-        //     const waMessage = `Halo Admin Villa Arira, saya baru saja mengirimkan ${actionType} wedding untuk paket *${packageName}* pada tanggal ${fmtDate(start)} (${startTime} - ${endTime}) dengan jumlah tamu ${guests} orang. Mohon bantuannya untuk dicek. Terima kasih!`;
+        if (effectiveMode === 'booking') {
+            const snapToken =
+                responseData?.payment?.snap_token ||
+                responseData?.payments?.[0]?.snap_token ||
+                responseData?.snap_token;
 
-        //     await post('whatsapp/send-text', {
-        //         message: waMessage,
-        //         phone: adminPhone,
-        //     });
-        // } catch (err) {
-        //     console.error('Gagal mengambil nomor atau mengirim WhatsApp:', err);
-        // }
+            if (snapToken) {
+                setSubmitting(false);
+                const snap = await loadSnap();
+                snap.pay(snapToken, {
+                    onSuccess: () => {
+                        toast.success('Pembayaran berhasil!');
+                        setDone(true);
+                    },
+                    onPending: () => {
+                        toast.info('Menunggu pembayaran selesai.');
+                        setDone(true);
+                    },
+                    onError: () => toast.error('Pembayaran gagal.'),
+                    onClose: () => toast.warning('Pembayaran belum selesai.'),
+                });
+                return;
+            }
+        }
 
         setSubmitting(false);
-        toast.success(endpoint === REQUEST_ENDPOINT ? 'Pengajuan wedding berhasil dikirim & pesan terkirim ke admin.' : 'Pemesanan wedding dikirim & pesan terkirim ke admin.');
+        toast.success(
+            endpoint === REQUEST_ENDPOINT
+                ? 'Pengajuan wedding berhasil dikirim ke admin.'
+                : 'Pemesanan wedding berhasil dikirim.',
+        );
         setDone(true);
     };
 
@@ -235,7 +254,7 @@ function EventModal({ config, onClose }) {
             >
                 <header className="vp-modal__head">
                     <div>
-                        <span className="va-label">{MODE_LABEL[mode]}</span>
+                        <span className="va-label">{MODE_LABEL[effectiveMode]}</span>
                         <h3 className="va-h3" style={{ marginTop: '0.35rem' }}>{heading}</h3>
                     </div>
                     <button type="button" className="va-icon-btn" onClick={onClose} aria-label="Tutup">
@@ -246,11 +265,13 @@ function EventModal({ config, onClose }) {
                 {done ? (
                     <div className="vp-done">
                         <span className="vp-done__icon"><Check size={26} strokeWidth={2} /></span>
-                        <h3 className="va-h3">{mode === 'booking' ? 'Pemesanan terkirim' : 'Permintaan terkirim'}</h3>
-                        <p className="va-text" style={{ maxWidth: '40ch' }}>
-                            {mode === 'booking'
-                                ? 'Pemesanan wedding Anda sudah kami terima. Admin akan mengonfirmasi jadwal dan langkah selanjutnya.'
-                                : 'Permintaan wedding Anda sudah kami terima. Admin akan menghubungi Anda untuk membahas penawaran.'}
+                        <h3 className="va-h3">
+                            {effectiveMode === 'booking' ? 'Pemesanan terkirim' : 'Pengajuan terkirim'}
+                        </h3>
+                        <p className="va-text" style={{ maxWidth: '42ch' }}>
+                            {effectiveMode === 'booking'
+                                ? 'Pemesanan wedding Anda sudah kami terima. Pantau statusnya di halaman Riwayat Pesanan.'
+                                : 'Pengajuan wedding Anda sudah kami terima. Admin akan meninjau dan mengonfirmasi penawaran di halaman Riwayat Pesanan.'}
                         </p>
                         <button type="button" className="va-btn" onClick={onClose}>Tutup</button>
                     </div>
@@ -339,7 +360,7 @@ function EventModal({ config, onClose }) {
                                     </>
                                 )}
 
-                                {mode === 'custom' && (
+                                {effectiveMode === 'custom' && (
                                     <div className="va-field">
                                         <label className="va-label" htmlFor="vp-budget">Budget (Rp)</label>
                                         <input
@@ -347,7 +368,7 @@ function EventModal({ config, onClose }) {
                                             type="number"
                                             min="0"
                                             className="va-input"
-                                            placeholder="cth. 15000000"
+                                            placeholder="cth. 30000000"
                                             value={budget}
                                             onChange={(e) => setBudget(e.target.value)}
                                         />
@@ -378,7 +399,7 @@ function EventModal({ config, onClose }) {
                                         ? `${fmtDate(start)}${end ? ` – ${fmtDate(end)}` : ''} · ${startTime}–${endTime}`
                                         : 'Pilih tanggal acara'}
                                 </span>
-                                {mode === 'custom' ? (
+                                {effectiveMode === 'custom' ? (
                                     <strong>{Number(budget) > 0 ? `Budget ${formatRupiah(budget)}` : 'Budget belum diisi'}</strong>
                                 ) : (
                                     <strong>
@@ -387,14 +408,20 @@ function EventModal({ config, onClose }) {
                                             : 'Estimasi biaya'}
                                     </strong>
                                 )}
-                                {mode !== 'custom' && pkg?.type === 'per_hour' && hours > 0 && (
+                                {effectiveMode !== 'custom' && pkg?.type === 'per_hour' && hours > 0 && (
                                     <small className="va-muted">{formatRupiah(price)} × {hours} jam</small>
                                 )}
                             </div>
                             <div className="vp-modal__actions">
                                 <button type="button" className="va-btn va-btn--ghost" onClick={onClose} disabled={submitting}>Batal</button>
                                 <button type="submit" className="va-btn" disabled={submitting || !user}>
-                                    {submitting ? <><Loader2 size={16} className="va-spin" /> Mengirim…</> : mode === 'booking' ? 'Kirim pemesanan' : 'Kirim permintaan'}
+                                    {submitting ? (
+                                        <><Loader2 size={16} className="va-spin" /> Mengirim…</>
+                                    ) : effectiveMode === 'booking' ? (
+                                        'Bayar sekarang'
+                                    ) : (
+                                        'Ajukan request'
+                                    )}
                                 </button>
                             </div>
                         </footer>
@@ -431,7 +458,7 @@ export default function WeddingPage() {
     const [type, setType] = useState('all');
     const [cat, setCat] = useState('all');
     const [active, setActive] = useState(null);
-    const [modal, setModal] = useState(null); // { mode: 'booking' | 'request' | 'custom', pkg }
+    const [modal, setModal] = useState(null);
 
     const { data, isLoading, isError, error } = useQuery({
         queryKey: ['wedding-gallery'],
@@ -442,7 +469,6 @@ export default function WeddingPage() {
         },
     });
 
-    // Ambil paket wedding/event untuk pilihan modal
     const { data: packagesData } = useQuery({
         queryKey: ['wedding-packages-list'],
         queryFn: async () => {
@@ -504,7 +530,10 @@ export default function WeddingPage() {
 
     const handleOpenBooking = () => {
         if (defaultPkg) {
-            setModal({ mode: 'booking', pkg: defaultPkg });
+            setModal({
+                mode: defaultPkg.requires_approval ? 'request' : 'booking',
+                pkg: defaultPkg,
+            });
         } else {
             setModal({ mode: 'custom', pkg: null });
         }
