@@ -24,7 +24,8 @@ import { formatRupiah } from '../hooks/Usevillaquery';
 import { loadSnap } from '../hooks/useSnap';
 import '../assets/styles/villa.css';
 
-const WEDDING_ENDPOINT = 'galleries?unpage=true';
+const PHOTO_ENDPOINT = 'galleries?unpage=true&sort=asc&type=wedding';
+const VIDEO_ENDPOINT = 'video-galleries?unpage=true&sort=asc&type=wedding';
 const PACKAGES_ENDPOINT = 'villa-packages?unpage=true';
 const BOOKING_ENDPOINT = 'my-event-bookings';
 const REQUEST_ENDPOINT = 'my-event-requests';
@@ -450,8 +451,9 @@ const HIGHLIGHTS = [
     },
 ];
 
-const isVideo = (item) => item?.type === 'video';
-const srcOf = (item) => item?.image ?? item?.url ?? item?.video ?? '';
+// Karena field `type` pada API bernilai "wedding", gunakan penanda `mediaType`
+const isVideo = (item) => item?.mediaType === 'video' || Boolean(item?.video && !item?.image);
+const srcOf = (item) => item?.video ?? item?.image ?? item?.url ?? '';
 
 export default function WeddingPage() {
     const { get } = useFetch();
@@ -460,12 +462,45 @@ export default function WeddingPage() {
     const [active, setActive] = useState(null);
     const [modal, setModal] = useState(null);
 
+    // Fetch foto wedding (galleries?type=wedding) dan video wedding (video-galleries?type=wedding)
     const { data, isLoading, isError, error } = useQuery({
         queryKey: ['wedding-gallery'],
         queryFn: async () => {
-            const resp = await get(WEDDING_ENDPOINT);
-            if (!resp.status) throw new Error(resp.error);
-            return resp.data;
+            const [photoResp, videoResp] = await Promise.all([
+                get(PHOTO_ENDPOINT),
+                get(VIDEO_ENDPOINT),
+            ]);
+
+            if (!photoResp.status && !videoResp.status) {
+                throw new Error(photoResp.error || videoResp.error);
+            }
+
+            const rawPhotos = photoResp.status
+                ? photoResp.data?.data ?? photoResp.data ?? []
+                : [];
+            const rawVideos = videoResp.status
+                ? videoResp.data?.data ?? videoResp.data ?? []
+                : [];
+
+            const photos = (Array.isArray(rawPhotos) ? rawPhotos : [])
+                .filter((p) => !p.type || p.type === 'wedding')
+                .map((p) => ({
+                    ...p,
+                    mediaType: 'image',
+                    uniqueKey: `photo-${p.id}`,
+                }));
+
+            const videos = (Array.isArray(rawVideos) ? rawVideos : [])
+                .filter((v) => !v.type || v.type === 'wedding')
+                .map((v) => ({
+                    ...v,
+                    mediaType: 'video',
+                    uniqueKey: `video-${v.id}`,
+                }));
+
+            return [...photos, ...videos].sort(
+                (a, b) => (Number(a.sort_order) || 999) - (Number(b.sort_order) || 999),
+            );
         },
     });
 
@@ -485,8 +520,7 @@ export default function WeddingPage() {
     }, [packagesData]);
 
     const items = useMemo(() => {
-        const raw = data?.data ?? data;
-        return Array.isArray(raw) ? raw.filter((i) => srcOf(i)) : [];
+        return Array.isArray(data) ? data.filter((i) => srcOf(i)) : [];
     }, [data]);
 
     const categories = useMemo(() => [...new Set(items.map((i) => i.category).filter(Boolean))], [items]);
@@ -618,7 +652,10 @@ export default function WeddingPage() {
                                     type="button"
                                     className="vw-chip"
                                     aria-pressed={type === v}
-                                    onClick={() => setType(v)}
+                                    onClick={() => {
+                                        setType(v);
+                                        setActive(null);
+                                    }}
                                 >
                                     {label}
                                 </button>
@@ -633,7 +670,10 @@ export default function WeddingPage() {
                                         type="button"
                                         className="vw-chip"
                                         aria-pressed={cat === c}
-                                        onClick={() => setCat(c)}
+                                        onClick={() => {
+                                            setCat(c);
+                                            setActive(null);
+                                        }}
                                     >
                                         {c === 'all' ? 'Semua kategori' : c}
                                     </button>
@@ -667,7 +707,7 @@ export default function WeddingPage() {
                         <div className="vw-masonry">
                             {shown.map((item, index) => (
                                 <button
-                                    key={item.id ?? index}
+                                    key={item.uniqueKey ?? `${item.id}-${index}`}
                                     type="button"
                                     className="vw-tile"
                                     style={{ '--i': index }}
@@ -775,9 +815,9 @@ export default function WeddingPage() {
 
                     <figure className="vw-lb__fig" onClick={(e) => e.stopPropagation()}>
                         {isVideo(current) ? (
-                            <video key={current.id} src={srcOf(current)} controls autoPlay playsInline />
+                            <video key={current.uniqueKey} src={srcOf(current)} controls autoPlay playsInline />
                         ) : (
-                            <img key={current.id} src={srcOf(current)} alt={current.title ?? ''} />
+                            <img key={current.uniqueKey} src={srcOf(current)} alt={current.title ?? ''} />
                         )}
                         <figcaption className="vw-lb__cap">
                             {current.category && <span className="va-label">{current.category}</span>}

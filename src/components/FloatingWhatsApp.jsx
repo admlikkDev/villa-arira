@@ -3,11 +3,8 @@ import { X } from "lucide-react";
 import { useVillaList } from "../hooks/Usevillaquery";
 import "../assets/styles/villa.css";
 
-// Dipakai kalau API belum mengembalikan template apa pun
 const FALLBACK_TEMPLATE =
   "Halo Admin, saya ingin cek ketersediaan kamar Villa Arira untuk tanggal...";
-
-// Batasi jumlah template yang tampil agar popup tidak terlalu panjang
 
 const WhatsAppIcon = ({ size = 20 }) => (
   <svg
@@ -26,45 +23,60 @@ export default function FloatingWhatsApp() {
   const [message, setMessage] = useState("");
   const popupRef = useRef(null);
 
-  // Template dari API; urutkan terbaru di atas, buang teks kosong dan duplikat
   const { data: rawTemplates = [] } = useVillaList("whatsapp-templates", {
     query: "unpage=true",
     sort: (a, b) => new Date(b.created_at) - new Date(a.created_at),
   });
 
-  const {data: appData} = useVillaList('application')
-  // console.log(appData)
+  const { data: appData = [] } = useVillaList("application");
 
-  //   const templates = [...new Set(rawTemplates.map((t) => t.text?.trim()))];
-
-  // Tutup popup saat klik di luar area
   useEffect(() => {
     const handleClickOutside = (e) => {
-      if (popupRef.current && !popupRef.current.contains(e.target))
+      if (popupRef.current && !popupRef.current.contains(e.target)) {
         setIsOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === "Escape") setIsOpen(false);
     };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleEsc);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleEsc);
+    };
   }, []);
 
   const handleSend = (e) => {
     e.preventDefault();
-    const text = message.trim() || templates[0] || FALLBACK_TEMPLATE;
+    const firstTemplate = rawTemplates[0]?.text?.trim();
+    const text = message.trim() || firstTemplate || FALLBACK_TEMPLATE;
+    const rawPhone = String(appData?.[0]?.phone_number || "62895123123").replace(
+      /\D/g,
+      "",
+    );
+    const phone = rawPhone.startsWith("0")
+      ? `62${rawPhone.slice(1)}`
+      : rawPhone;
+
     window.open(
-      `https://wa.me/${appData[0]?.phone_number || '0895123123'}?text=${encodeURIComponent(text)}`,
+      `https://wa.me/${phone}?text=${encodeURIComponent(text)}`,
       "_blank",
+      "noopener,noreferrer",
     );
   };
 
-  //   console.log(templates)
-
   return (
-    <div className="va-float va-float--right" ref={popupRef}>
+    <div className="va-float va-float--right va-float--wa" ref={popupRef}>
       {isOpen && (
-        <div className="va-pop va-chat">
+        <div className="va-pop va-chat va-chat--responsive">
           <div className="va-chat__head">
             <h4>Admin Villa Arira</h4>
-            <button onClick={() => setIsOpen(false)} aria-label="Tutup chat">
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              aria-label="Tutup chat"
+            >
               <X size={20} />
             </button>
           </div>
@@ -72,21 +84,23 @@ export default function FloatingWhatsApp() {
           <div className="va-chat__body">
             <div className="va-chat__bubble">
               Halo! Ada yang bisa kami bantu seputar reservasi atau fasilitas
-              Villa Arira di Lembang? Pilih topik atau ketik pesan Anda.
+              Villa Arira? Pilih topik atau ketik pesan Anda.
             </div>
 
-            <div className="overflow-auto grid gap-5 max-h-60">
-              {rawTemplates.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className="va-chat__tpl"
-                  onClick={() => setMessage(t.text.trim())}
-                >
-                  {t.text}
-                </button>
-              ))}
-            </div>
+            {rawTemplates.length > 0 && (
+              <div className="va-chat__templates">
+                {rawTemplates.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className="va-chat__tpl"
+                    onClick={() => setMessage(t.text.trim())}
+                  >
+                    {t.text}
+                  </button>
+                ))}
+              </div>
+            )}
 
             <form
               onSubmit={handleSend}
@@ -108,12 +122,14 @@ export default function FloatingWhatsApp() {
       )}
 
       <button
-        className="va-fab"
-        onClick={() => setIsOpen(!isOpen)}
+        type="button"
+        className="va-fab va-fab--wa"
+        onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
+        aria-label="Tanya villa via WhatsApp"
       >
         <WhatsAppIcon size={20} />
-        Tanya villa
+        <span className="va-fab__label">Tanya villa</span>
       </button>
     </div>
   );

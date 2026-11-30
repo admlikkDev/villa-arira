@@ -1,20 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   ArrowRight,
-  Calendar,
-  CreditCard,
   Eye,
-  FileText,
-  Home,
   Loader2,
   Package,
-  Receipt,
   Sparkles,
-  Tag,
-  Users,
 } from "lucide-react";
 import { useAuth } from "../hooks/useAuth";
 import { formatRupiah } from "../hooks/Usevillaquery";
@@ -30,14 +23,6 @@ import {
 } from "../hooks/useBooking";
 import { loadSnap } from "../hooks/useSnap";
 import SectionState from "../components/SectionState";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
 import "../assets/styles/villa.css";
 import "../assets/styles/booking.css";
 
@@ -70,11 +55,6 @@ const formatDateTime = (iso) =>
       })
     : "-";
 
-const humanize = (s) =>
-  String(s ?? "")
-    .replace(/[_-]+/g, " ")
-    .replace(/^./, (c) => c.toUpperCase());
-
 const LABEL = {
   ...STATUS_LABEL,
   pending: "Menunggu pembayaran",
@@ -90,7 +70,13 @@ const LABEL = {
   expired: "Kedaluwarsa",
 };
 
-const PAID_STATUSES = ["paid", "settlement", "capture", "completed", "checked_in"];
+const PAID_STATUSES = [
+  "paid",
+  "settlement",
+  "capture",
+  "completed",
+  "checked_in",
+];
 
 /* ==========================================================
    Keterkaitan event booking <-> event request
@@ -273,20 +259,16 @@ function CancelControls({
   );
 }
 
-const DetailButton = ({ onClick }) => (
-  <button
-    type="button"
-    className="va-btn va-btn--ghost va-btn--sm"
-    onClick={onClick}
-  >
+const DetailLink = ({ to, state }) => (
+  <Link to={to} state={state} className="va-btn va-btn--ghost va-btn--sm">
     <Eye size={15} /> Detail
-  </button>
+  </Link>
 );
 
 /* ==========================================================
    1) Sewa villa
    ========================================================== */
-function VillaCard({ raw, onViewDetail }) {
+function VillaCard({ raw }) {
   const f = bookingFields(raw);
   const { get, post } = useFetch();
   const queryClient = useQueryClient();
@@ -350,8 +332,9 @@ function VillaCard({ raw, onViewDetail }) {
       }
       actions={
         <>
-          <DetailButton
-            onClick={() => onViewDetail({ type: "villa", data: raw })}
+          <DetailLink
+            to={`/riwayat-pesanan/villa/${raw.id}`}
+            state={{ item: raw }}
           />
           {!confirming && showPay && (
             <button
@@ -384,12 +367,7 @@ function VillaCard({ raw, onViewDetail }) {
 /* ==========================================================
    2) Event booking
    ========================================================== */
-function EventBookingCard({
-  raw,
-  linkedRequest,
-  onViewDetail,
-  onGoToRequest,
-}) {
+function EventBookingCard({ raw, linkedRequest, onGoToRequest }) {
   const queryClient = useQueryClient();
   const { put } = useFetch();
   const [confirming, setConfirming] = useState(false);
@@ -480,10 +458,9 @@ function EventBookingCard({
       }
       actions={
         <>
-          <DetailButton
-            onClick={() =>
-              onViewDetail({ type: "event-booking", data: raw, linkedRequest })
-            }
+          <DetailLink
+            to={`/riwayat-pesanan/event-booking/${raw.id}`}
+            state={{ item: raw, linkedRequest }}
           />
           {canActDirectly && !confirming && (
             <button
@@ -518,7 +495,7 @@ function EventBookingCard({
 /* ==========================================================
    3) Request event
    ========================================================== */
-function EventRequestCard({ raw, focused, linkedBooking, onViewDetail }) {
+function EventRequestCard({ raw, focused, linkedBooking }) {
   const queryClient = useQueryClient();
   const { put } = useFetch();
   const [confirming, setConfirming] = useState(false);
@@ -536,7 +513,6 @@ function EventRequestCard({ raw, focused, linkedBooking, onViewDetail }) {
     raw.custom === true || (raw.budget != null && !pkgId && !pkgObj);
   const status = String(raw.status || "pending").toLowerCase();
 
-  // Cek apakah sudah dibayar dari status request, payment, maupun event booking terkait
   const linkedStatus = String(linkedBooking?.status || "").toLowerCase();
   const paymentStatus = String(
     raw.payment_status || raw.payment?.status || "",
@@ -668,15 +644,9 @@ function EventRequestCard({ raw, focused, linkedBooking, onViewDetail }) {
       }
       actions={
         <>
-          <DetailButton
-            onClick={() =>
-              onViewDetail({
-                type: "event-request",
-                data: raw,
-                linkedBooking,
-                isPaid,
-              })
-            }
+          <DetailLink
+            to={`/riwayat-pesanan/event-request/${raw.id}`}
+            state={{ item: raw, linkedBooking }}
           />
           {canPay && !confirming && (
             <button
@@ -708,88 +678,17 @@ function EventRequestCard({ raw, focused, linkedBooking, onViewDetail }) {
   );
 }
 
-/* ---------- Komponen UI Pembantu untuk Modal Detail ---------- */
-const CARD_BOX_STYLE = {
-  padding: "1.1rem 1.25rem",
-  borderRadius: "12px",
-  background: "rgba(0,0,0,0.025)",
-  border: "1px solid rgba(0,0,0,0.07)",
-};
-
-function SectionHeader({ icon: Icon, title }) {
-  return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "0.45rem",
-        marginBottom: "0.65rem",
-      }}
-    >
-      {Icon && <Icon size={15} className="va-muted" />}
-      <span
-        className="va-label"
-        style={{ margin: 0, fontSize: "0.78rem", letterSpacing: "0.05em" }}
-      >
-        {title}
-      </span>
-    </div>
-  );
-}
-
-function InfoGrid({ rows, columns = 2 }) {
-  const validRows = rows.filter(
-    ([, v]) => v !== undefined && v !== null && v !== "",
-  );
-
-  return (
-    <dl
-      style={{
-        ...CARD_BOX_STYLE,
-        display: "grid",
-        gridTemplateColumns:
-          columns === 2 ? "repeat(auto-fit, minmax(175px, 1fr))" : "1fr",
-        gap: "0.85rem 1.25rem",
-        margin: 0,
-      }}
-    >
-      {validRows.map(([label, value]) => (
-        <div
-          key={label}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.2rem",
-          }}
-        >
-          <dt
-            className="va-muted"
-            style={{
-              fontSize: "0.75rem",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-            }}
-          >
-            {label}
-          </dt>
-          <dd style={{ margin: 0, fontWeight: 600, fontSize: "0.94rem" }}>
-            {value}
-          </dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
 /* ==========================================================
    Halaman
    ========================================================== */
 export default function MyBookingsPage() {
   const { user } = useAuth();
   const { get } = useFetch();
+  const location = useLocation();
 
-  const [activeTab, setActiveTab] = useState("villa");
-  const [modalTarget, setModalTarget] = useState(null);
+  const [activeTab, setActiveTab] = useState(
+    () => location.state?.defaultTab || "villa",
+  );
   const [focusRequestId, setFocusRequestId] = useState(null);
 
   const enabled = Boolean(user);
@@ -857,28 +756,6 @@ export default function MyBookingsPage() {
     return map;
   }, [eventBookings, linkedByBooking]);
 
-  const { data: villaDetail, isFetching: fetchingVilla } = useQuery({
-    queryKey: ["booking-detail", modalTarget?.data?.id],
-    enabled: modalTarget?.type === "villa" && Boolean(modalTarget?.data?.id),
-    queryFn: async () => {
-      const resp = await get(`bookings/${modalTarget.data.id}`);
-      if (!resp.status)
-        throw new Error(errorText(resp.error) || "Gagal memuat detail");
-      return resp.data;
-    },
-  });
-
-  const { data: requestDetail, isFetching: fetchingRequest } = useQuery({
-    queryKey: ["event-request-detail", modalTarget?.data?.id],
-    enabled:
-      modalTarget?.type === "event-request" && Boolean(modalTarget?.data?.id),
-    queryFn: async () => {
-      const resp = await get(`event-requests/${modalTarget.data.id}`);
-      if (!resp.status) return modalTarget.data;
-      return resp.data?.data ?? resp.data;
-    },
-  });
-
   if (!user) return <Navigate to="/login" replace />;
 
   const isLoading = loadingVilla || loadingEvent || loadingRequest;
@@ -936,73 +813,6 @@ export default function MyBookingsPage() {
   };
   const current = lists[activeTab];
 
-  const target = modalTarget;
-  const villaData = {
-    ...target?.data,
-    ...(villaDetail?.data ?? villaDetail ?? {}),
-  };
-  const vf = bookingFields(villaData);
-  const requestData = requestDetail || target?.data;
-
-  // Ekstrak rincian tambahan villa dari response API
-  const visitorCount = villaData.visitor_count ?? null;
-  const paymentType = villaData.payment_type
-    ? String(villaData.payment_type).toLowerCase() === "deposit"
-      ? "Deposit (DP 10%)"
-      : "Full Payment (Lunas)"
-    : null;
-  const voucherCode =
-    villaData.voucher_code ?? villaData.voucher?.code ?? null;
-  const discountAmount = Number(
-    villaData.discount_amount ?? villaData.voucher_discount ?? 0,
-  );
-  const baseRentPrice = Number(
-    villaData.base_price ?? villaData.rental_price ?? villaData.subtotal ?? 0,
-  );
-  const paymentsList = Array.isArray(villaData.payments)
-    ? villaData.payments
-    : [];
-  const totalPaid = paymentsList
-    .filter((p) =>
-      ["paid", "settlement", "capture"].includes(
-        String(p.status ?? "").toLowerCase(),
-      ),
-    )
-    .reduce((sum, p) => sum + Number(p.amount ?? p.gross_amount ?? 0), 0);
-  const remainingBalance =
-    vf.total && totalPaid > 0 && totalPaid < Number(vf.total)
-      ? Number(vf.total) - totalPaid
-      : 0;
-
-  const activeStatus =
-    target?.type === "villa"
-      ? vf.status
-      : target?.type === "event-booking"
-        ? String(target.data.status || "pending").toLowerCase()
-        : target?.type === "event-request"
-          ? target.isPaid
-            ? "paid"
-            : String(requestData?.status || "pending").toLowerCase()
-          : "";
-
-  const activeCreatedAt =
-    target?.type === "villa"
-      ? vf.createdAt
-      : target?.type === "event-booking"
-        ? target.data.created_at
-        : target?.type === "event-request"
-          ? requestData?.created_at
-          : null;
-
-  const dialogTitle =
-    target?.type === "villa"
-      ? vf.code
-      : target?.type === "event-booking"
-        ? target.data.booking_code || `EVENT-#${target.data.id}`
-        : target?.type === "event-request"
-          ? requestData?.title || `REQ-#${target.data.id}`
-          : "";
-
   return (
     <main className="va-paper">
       <header className="va-ink va-page-hero">
@@ -1050,13 +860,7 @@ export default function MyBookingsPage() {
           ) : (
             <div className="va-bk-list">
               {activeTab === "villa" &&
-                bookings.map((b) => (
-                  <VillaCard
-                    key={b.id}
-                    raw={b}
-                    onViewDetail={setModalTarget}
-                  />
-                ))}
+                bookings.map((b) => <VillaCard key={b.id} raw={b} />)}
 
               {activeTab === "event" &&
                 eventBookings.map((eb) => (
@@ -1064,7 +868,6 @@ export default function MyBookingsPage() {
                     key={eb.id}
                     raw={eb}
                     linkedRequest={linkedByBooking.get(eb.id)}
-                    onViewDetail={setModalTarget}
                     onGoToRequest={goToRequest}
                   />
                 ))}
@@ -1076,588 +879,12 @@ export default function MyBookingsPage() {
                     raw={er}
                     linkedBooking={bookingByRequestId.get(String(er.id))}
                     focused={String(er.id) === String(focusRequestId)}
-                    onViewDetail={setModalTarget}
                   />
                 ))}
             </div>
           )}
         </div>
       </section>
-
-      {/* Dialog Detail Lengkap (2 Kolom Proporsional) */}
-      <Dialog
-        open={Boolean(target)}
-        onOpenChange={(open) => !open && setModalTarget(null)}
-      >
-        <DialogContent
-          className="va-paper va-modal"
-          style={{
-            maxWidth: "980px",
-            width: "95vw",
-            maxHeight: "88vh",
-            display: "flex",
-            flexDirection: "column",
-            padding: 0,
-            overflow: "hidden",
-            zIndex: 9999,
-          }}
-        >
-          {/* Header Modal */}
-          <DialogHeader
-            style={{
-              padding: "1.25rem 1.5rem",
-              borderBottom: "1px solid rgba(0,0,0,0.08)",
-              flexShrink: 0,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-start",
-                gap: "1rem",
-                paddingRight: "1.75rem",
-                flexWrap: "wrap",
-              }}
-            >
-              <div>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.65rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <DialogTitle
-                    className="va-modal__title"
-                    style={{ margin: 0 }}
-                  >
-                    {dialogTitle}
-                  </DialogTitle>
-                  {activeStatus && (
-                    <span className="va-status" data-status={activeStatus}>
-                      {LABEL[activeStatus] ?? activeStatus}
-                    </span>
-                  )}
-                </div>
-                <DialogDescription
-                  className="va-modal__desc"
-                  style={{ marginTop: "0.3rem" }}
-                >
-                  {activeCreatedAt
-                    ? `Dibuat pada ${formatDateTime(activeCreatedAt)} · `
-                    : ""}
-                  {target?.type === "villa" &&
-                    "Rincian reservasi villa, add-on, dan riwayat pembayaran."}
-                  {target?.type === "event-booking" &&
-                    "Rincian jadwal pelaksanaan event dan biaya yang dipesan."}
-                  {target?.type === "event-request" &&
-                    "Konsep acara, jadwal, serta status penawaran dan pembayaran."}
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          {/* Body Modal */}
-          <div
-            style={{
-              flex: 1,
-              overflowY: "auto",
-              padding: "1.5rem",
-            }}
-          >
-            {/* ================= 1. DETAIL VILLA ================= */}
-            {target?.type === "villa" &&
-              (fetchingVilla ? (
-                <div className="va-state" style={{ minHeight: "12rem" }}>
-                  <Loader2 className="va-spin" size={26} />
-                  <p>Memuat rincian pesanan…</p>
-                </div>
-              ) : (
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
-                    gap: "1.5rem",
-                    alignItems: "start",
-                  }}
-                >
-                  {/* KOLOM KIRI: Informasi Menginap & Tamu */}
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "1.25rem",
-                    }}
-                  >
-                    <div>
-                      <SectionHeader
-                        icon={Home}
-                        title="Informasi Unit & Jadwal"
-                      />
-                      <InfoGrid
-                        rows={[
-                          ["Tipe Villa", vf.rentalTitle],
-                          ["Durasi Menginap", vf.stay],
-                          ["Check-in", formatDate(vf.checkIn)],
-                          ["Check-out", formatDate(vf.checkOut)],
-                        ]}
-                      />
-                    </div>
-
-                    <div>
-                      <SectionHeader
-                        icon={Users}
-                        title="Detail Tamu & Keperluan"
-                      />
-                      <InfoGrid
-                        rows={[
-                          [
-                            "Tamu Menginap",
-                            vf.guests ? `${vf.guests} orang` : "-",
-                          ],
-                          [
-                            "Total Pengunjung",
-                            visitorCount ? `${visitorCount} orang` : null,
-                          ],
-                          ["Keperluan Acara", vf.reason || "-"],
-                          ["Jenis Pembayaran", paymentType],
-                        ]}
-                      />
-                    </div>
-
-                    {villaData.notes && (
-                      <div>
-                        <SectionHeader icon={FileText} title="Catatan Tambahan" />
-                        <div style={CARD_BOX_STYLE}>
-                          <p
-                            className="va-text"
-                            style={{ margin: 0, whiteSpace: "pre-line" }}
-                          >
-                            {villaData.notes}
-                          </p>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* KOLOM KANAN: Rincian Biaya, Add-on & Riwayat Transaksi */}
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "1.25rem",
-                    }}
-                  >
-                    {/* Rincian Biaya & Add-on */}
-                    <div>
-                      <SectionHeader icon={Receipt} title="Rincian Biaya" />
-                      <div
-                        style={{
-                          ...CARD_BOX_STYLE,
-                          display: "flex",
-                          flexDirection: "column",
-                          gap: "0.65rem",
-                        }}
-                      >
-                        {baseRentPrice > 0 && (
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              fontSize: "0.9rem",
-                            }}
-                          >
-                            <span className="va-muted">
-                              Sewa Villa ({vf.stay})
-                            </span>
-                            <strong>{formatRupiah(baseRentPrice)}</strong>
-                          </div>
-                        )}
-
-                        {vf.addons.length > 0 ? (
-                          <div
-                            style={{
-                              display: "flex",
-                              flexDirection: "column",
-                              gap: "0.45rem",
-                              paddingTop: baseRentPrice > 0 ? "0.5rem" : 0,
-                              borderTop:
-                                baseRentPrice > 0
-                                  ? "1px dashed rgba(0,0,0,0.1)"
-                                  : "none",
-                            }}
-                          >
-                            <span
-                              className="va-muted"
-                              style={{ fontSize: "0.78rem", fontWeight: 600 }}
-                            >
-                              Add-on Tambahan:
-                            </span>
-                            {vf.addons.map((a, i) => {
-                              const title =
-                                a.addon?.title ??
-                                a.title ??
-                                `Add-on #${a.addon_id ?? a.id}`;
-                              const qty = a.quantity ?? 1;
-                              const unitPrice = Number(
-                                a.price ?? a.addon?.price ?? 0,
-                              );
-                              const sub = Number(
-                                a.subtotal ?? unitPrice * qty,
-                              );
-                              return (
-                                <div
-                                  key={a.id ?? i}
-                                  style={{
-                                    display: "flex",
-                                    justifyContent: "space-between",
-                                    alignItems: "center",
-                                    fontSize: "0.88rem",
-                                  }}
-                                >
-                                  <span>
-                                    {title}{" "}
-                                    <span className="va-muted">× {qty}</span>
-                                  </span>
-                                  <span>
-                                    {sub > 0 ? formatRupiah(sub) : "Termasuk"}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div
-                            className="va-muted"
-                            style={{ fontSize: "0.84rem" }}
-                          >
-                            Tidak ada add-on tambahan.
-                          </div>
-                        )}
-
-                        {(voucherCode || discountAmount > 0) && (
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              fontSize: "0.88rem",
-                              color: "#15803d",
-                              paddingTop: "0.45rem",
-                              borderTop: "1px dashed rgba(0,0,0,0.1)",
-                            }}
-                          >
-                            <span
-                              style={{
-                                display: "inline-flex",
-                                alignItems: "center",
-                                gap: "0.35rem",
-                              }}
-                            >
-                              <Tag size={14} /> Diskon Voucher{" "}
-                              {voucherCode ? `(${voucherCode})` : ""}
-                            </span>
-                            <strong>
-                              {discountAmount > 0
-                                ? `- ${formatRupiah(discountAmount)}`
-                                : "Diterapkan"}
-                            </strong>
-                          </div>
-                        )}
-
-                        <div
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            paddingTop: "0.65rem",
-                            marginTop: "0.2rem",
-                            borderTop: "1px solid rgba(0,0,0,0.1)",
-                          }}
-                        >
-                          <span style={{ fontWeight: 600 }}>Total Tagihan</span>
-                          <strong
-                            className="va-price"
-                            style={{ fontSize: "1.15rem" }}
-                          >
-                            {vf.total ? formatRupiah(vf.total) : "-"}
-                          </strong>
-                        </div>
-
-                        {remainingBalance > 0 && (
-                          <div
-                            style={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              fontSize: "0.84rem",
-                              color: "#b45309",
-                            }}
-                          >
-                            <span>Sisa Pelunasan</span>
-                            <strong>{formatRupiah(remainingBalance)}</strong>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Riwayat Transaksi Pembayaran */}
-                    <div>
-                      <SectionHeader
-                        icon={CreditCard}
-                        title="Riwayat Transaksi Pembayaran"
-                      />
-                      {paymentsList.length === 0 ? (
-                        <div
-                          style={{
-                            ...CARD_BOX_STYLE,
-                            fontSize: "0.85rem",
-                          }}
-                          className="va-muted"
-                        >
-                          Belum ada riwayat transaksi tercatat.
-                        </div>
-                      ) : (
-                        <div
-                          style={{
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "0.65rem",
-                          }}
-                        >
-                          {paymentsList.map((p, i) => {
-                            const pStatus = String(
-                              p.status ?? "pending",
-                            ).toLowerCase();
-                            const pAmount = p.amount ?? p.gross_amount ?? 0;
-                            const pType = p.payment_type
-                              ? humanize(p.payment_type)
-                              : `Pembayaran #${i + 1}`;
-                            const pTime = p.paid_at ?? p.created_at;
-
-                            return (
-                              <div
-                                key={p.id ?? i}
-                                style={{
-                                  ...CARD_BOX_STYLE,
-                                  display: "flex",
-                                  justifyContent: "space-between",
-                                  alignItems: "center",
-                                  gap: "0.75rem",
-                                  flexWrap: "wrap",
-                                }}
-                              >
-                                <div>
-                                  <div
-                                    style={{
-                                      fontWeight: 700,
-                                      fontSize: "0.95rem",
-                                    }}
-                                  >
-                                    {pAmount ? formatRupiah(pAmount) : "-"}
-                                  </div>
-                                  <div
-                                    className="va-muted"
-                                    style={{
-                                      fontSize: "0.78rem",
-                                      marginTop: "0.15rem",
-                                    }}
-                                  >
-                                    {pType}
-                                    {pTime ? ` · ${formatDateTime(pTime)}` : ""}
-                                  </div>
-                                </div>
-                                <span
-                                  className="va-status"
-                                  data-status={pStatus}
-                                >
-                                  {LABEL[pStatus] ?? pStatus}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-            {/* ================= 2. DETAIL EVENT BOOKING ================= */}
-            {target?.type === "event-booking" && (
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))",
-                  gap: "1.5rem",
-                  alignItems: "start",
-                }}
-              >
-                <div>
-                  <SectionHeader
-                    icon={Calendar}
-                    title="Informasi Paket & Jadwal Event"
-                  />
-                  <InfoGrid
-                    rows={[
-                      [
-                        "Paket Event",
-                        target.data.title ||
-                          target.data.villa_package?.title ||
-                          target.data.package_title ||
-                          "Paket event",
-                      ],
-                      [
-                        "Jumlah Tamu",
-                        target.data.guest_count
-                          ? `${target.data.guest_count} orang`
-                          : "-",
-                      ],
-                      ["Mulai Acara", formatDateTime(target.data.start_at)],
-                      ["Selesai Acara", formatDateTime(target.data.end_at)],
-                    ]}
-                  />
-                </div>
-
-                <div>
-                  <SectionHeader icon={Receipt} title="Ringkasan Biaya & Asal" />
-                  <InfoGrid
-                    columns={1}
-                    rows={[
-                      [
-                        "Total Biaya Event",
-                        formatRupiah(
-                          target.data.total_price ??
-                            target.data.price ??
-                            target.data.villa_package?.price ??
-                            0,
-                        ),
-                      ],
-                      [
-                        "Sumber Pemesanan",
-                        target.linkedRequest
-                          ? `Pengajuan event${
-                              target.linkedRequest.title
-                                ? `: ${target.linkedRequest.title}`
-                                : ""
-                            } (pembayaran dilakukan di tab Request event)`
-                          : "Booking paket langsung",
-                      ],
-                    ]}
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* ================= 3. DETAIL EVENT REQUEST ================= */}
-            {target?.type === "event-request" &&
-              (fetchingRequest ? (
-                <div className="va-state" style={{ minHeight: "12rem" }}>
-                  <Loader2 className="va-spin" size={26} />
-                  <p>Memuat detail pengajuan…</p>
-                </div>
-              ) : (
-                requestData && (
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns:
-                        "repeat(auto-fit, minmax(360px, 1fr))",
-                      gap: "1.5rem",
-                      alignItems: "start",
-                    }}
-                  >
-                    <div>
-                      <SectionHeader
-                        icon={Calendar}
-                        title="Jadwal & Anggaran Acara"
-                      />
-                      <InfoGrid
-                        rows={[
-                          ["Judul Acara", requestData.title],
-                          [
-                            "Jumlah Tamu",
-                            requestData.guest_count
-                              ? `${requestData.guest_count} orang`
-                              : "-",
-                          ],
-                          ["Mulai Acara", formatDateTime(requestData.start_at)],
-                          [
-                            "Selesai Acara",
-                            formatDateTime(requestData.end_at),
-                          ],
-                          [
-                            "Budget Diajukan",
-                            requestData.budget != null
-                              ? formatRupiah(requestData.budget)
-                              : null,
-                          ],
-                          [
-                            "Harga Final Admin",
-                            requestData.price != null
-                              ? formatRupiah(requestData.price)
-                              : "Menunggu penawaran",
-                          ],
-                        ]}
-                      />
-                    </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "1.25rem",
-                      }}
-                    >
-                      <div>
-                        <SectionHeader
-                          icon={FileText}
-                          title="Konsep & Deskripsi Acara"
-                        />
-                        <div style={CARD_BOX_STYLE}>
-                          <p
-                            className="va-text"
-                            style={{ margin: 0, whiteSpace: "pre-line" }}
-                          >
-                            {requestData.description ||
-                              "Tidak ada deskripsi tambahan."}
-                          </p>
-                        </div>
-                      </div>
-
-                      {requestData.reject_reason && (
-                        <div className="va-alert" role="alert">
-                          <span>
-                            <strong>Alasan penolakan:</strong>{" "}
-                            {requestData.reject_reason}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )
-              ))}
-          </div>
-
-          {/* Footer Modal */}
-          <DialogFooter
-            style={{
-              padding: "1rem 1.5rem",
-              borderTop: "1px solid rgba(0,0,0,0.08)",
-              flexShrink: 0,
-            }}
-          >
-            <button
-              type="button"
-              className="va-btn va-btn--ghost"
-              onClick={() => setModalTarget(null)}
-            >
-              Tutup
-            </button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </main>
   );
 }

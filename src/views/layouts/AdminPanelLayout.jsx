@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
     LayoutTemplate,
     Images,
@@ -12,7 +13,9 @@ import {
     ConciergeBell,
     ClipboardList,
     MapPinned,
-    BadgeCheck,
+    FileQuestion,
+    Scale,
+    TicketPercent,
     Users,
     Inbox,
     Settings,
@@ -22,13 +25,19 @@ import {
     ChevronsUpDown,
     ChevronDown,
     Clock,
+    CalendarRange,
     PanelLeft,
     CalendarCheck,
+    PartyPopper,
+    CalendarPlus,
+    CreditCard,
+    Film,
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import useFetch from '../../hooks/useFetch';
 import '../../assets/styles/villa.css';
 
-// Menu dikelompokkan; setiap menu punya ikon yang berbeda dan sesuai fungsinya.
+// Menu dikelompokkan; setiap menu punya ikon yang unik dan sesuai fungsinya.
 const menuItems = {
     admin: [
         {
@@ -36,6 +45,7 @@ const menuItems = {
             items: [
                 { title: 'Hero section', icon: LayoutTemplate, url: '/admin/hero-section' },
                 { title: 'Gallery', icon: Images, url: '/admin/gallery' },
+                { title: 'Gallery Wedding', icon: Film, url: '/admin/wedding-gallery' },
                 { title: 'Testimony', icon: MessageSquareQuote, url: '/admin/testimony' },
                 { title: 'Faq section', icon: MessageCircleQuestion, url: '/admin/faq-section' },
             ],
@@ -45,15 +55,15 @@ const menuItems = {
             items: [
                 { title: 'Package', icon: Package, url: '/admin/package' },
                 { title: 'Logo', icon: Shapes, url: '/admin/logo' },
-                { title: 'Season', icon: Clock, url: '/admin/seasons' },
+                { title: 'Season', icon: CalendarRange, url: '/admin/seasons' },
                 { title: 'Rental Options', icon: BedDouble, url: '/admin/rental-options' },
                 { title: 'Addon', icon: PackagePlus, url: '/admin/addon' },
                 { title: 'Facility', icon: ConciergeBell, url: '/admin/facility' },
                 { title: 'Specification', icon: ClipboardList, url: '/admin/specification' },
                 { title: 'Wisata Terdekat', icon: MapPinned, url: '/admin/wisata-terdekat' },
-                { title: 'Kelola Alasan', icon: BadgeCheck, url: '/admin/reasons' },
-                { title: 'Kelola Aturan', icon: BadgeCheck, url: '/admin/rules' },
-                { title: 'Kelola Voucher', icon: BadgeCheck, url: '/admin/vouchers' },
+                { title: 'Kelola Alasan', icon: FileQuestion, url: '/admin/reasons' },
+                { title: 'Kelola Aturan', icon: Scale, url: '/admin/rules' },
+                { title: 'Kelola Voucher', icon: TicketPercent, url: '/admin/vouchers' },
             ],
         },
         {
@@ -62,8 +72,9 @@ const menuItems = {
                 { title: 'Users', icon: Users, url: '/admin/users' },
                 { title: 'Messages', icon: Inbox, url: '/admin/messages' },
                 { title: 'Bookings', icon: CalendarCheck, url: '/admin/bookings' },
-                { title: 'Event Bookings', icon: CalendarCheck, url: '/admin/event-bookings' },
-                { title: 'Request Event Bookings', icon: CalendarCheck, url: '/admin/request-event-bookings' },
+                { title: 'Event Bookings', icon: PartyPopper, url: '/admin/event-bookings' },
+                { title: 'Request Event Bookings', icon: CalendarPlus, url: '/admin/request-event-bookings' },
+                { title: 'Payments', icon: CreditCard, url: '/admin/payments' },
             ],
         },
         {
@@ -86,12 +97,26 @@ const readGroupState = () => {
     }
 };
 
-// Logo villa; jika file belum ada, tampilkan huruf "V"
-function BrandMark() {
+// Logo dinamis dari Application Setting; fallback ke file lokal lalu huruf inisial
+function BrandMark({ logoUrl, title }) {
     const [failed, setFailed] = useState(false);
+    const src = logoUrl || '/images/logo_villa.jpg';
+
+    useEffect(() => {
+        setFailed(false);
+    }, [src]);
+
     return (
         <span className="va-sb__mark">
-            {failed ? 'V' : <img src="/images/logo_villa.jpg" alt="Villa Arira" onError={() => setFailed(true)} />}
+            {failed ? (
+                (title || 'V').charAt(0).toUpperCase()
+            ) : (
+                <img
+                    src={src}
+                    alt={title || 'Villa Arira'}
+                    onError={() => setFailed(true)}
+                />
+            )}
         </span>
     );
 }
@@ -122,12 +147,28 @@ export default function AdminPanelLayout({ children, role = 'admin' }) {
     const location = useLocation();
     const navigate = useNavigate();
     const { logout, user } = useAuth();
+    const { get } = useFetch();
 
     const [collapsed, setCollapsed] = useState(false); // desktop: mode ikon
     const [mobileOpen, setMobileOpen] = useState(false); // mobile: drawer
     const [menuOpen, setMenuOpen] = useState(false); // menu akun
     const [groupState, setGroupState] = useState(readGroupState); // grup yang dilipat
     const footRef = useRef(null);
+
+    // Ambil logo & nama aplikasi dari Application Setting
+    const { data: appSetting } = useQuery({
+        queryKey: ['application-setting'],
+        queryFn: async () => {
+            const resp = await get('application');
+            if (!resp.status) return null;
+            const raw = resp.data?.data ?? resp.data;
+            return Array.isArray(raw) ? raw[0] : raw;
+        },
+        staleTime: 5 * 60 * 1000,
+    });
+
+    const appTitle = appSetting?.title || 'Villa Arira';
+    const appLogo = appSetting?.logo || '';
 
     const groups = menuItems[role] ?? [];
 
@@ -205,9 +246,9 @@ export default function AdminPanelLayout({ children, role = 'admin' }) {
 
             <aside className="va-ink va-sb" data-collapsed={collapsed} data-open={mobileOpen}>
                 <div className="va-sb__head">
-                    <BrandMark />
+                    <BrandMark logoUrl={appLogo} title={appTitle} />
                     <div className="va-sb__brand va-sb__label">
-                        <strong>Villa Arira</strong>
+                        <strong>{appTitle}</strong>
                         <small>{role} panel</small>
                     </div>
                 </div>

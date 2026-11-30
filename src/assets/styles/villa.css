@@ -4172,3 +4172,125 @@ html:has(.va-shell)::-webkit-scrollbar,
 .va-bk__title { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
 .va-bk__notice { margin: 0 1.5rem 1.25rem; }
 .va-bk[data-focus='true'] { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); }
+
+/* Posisi default desktop */
+.va-float--wa {
+  bottom: 1.25rem;
+  right: 1.25rem;
+  z-index: 900;
+}
+
+.va-float--music {
+  bottom: 4.75rem;
+  right: 1.25rem;
+  z-index: 890;
+}
+
+.va-float--top {
+  bottom: 1.25rem;
+  left: 1.25rem;
+  z-index: 890;
+}
+
+.va-fab--responsive {
+  width: auto;
+  padding: 0 14px;
+  gap: 8px;
+}
+
+.va-chat__templates {
+  display: grid;
+  gap: 0.5rem;
+  max-height: 11rem;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* Penyesuaian layar kecil / HP */
+@media (max-width: 768px) {
+  .va-float--wa {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    right: 0.85rem;
+  }
+
+  .va-float--music {
+    bottom: calc(8.1rem + env(safe-area-inset-bottom, 0px));
+    right: 0.85rem;
+  }
+
+  .va-float--top {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+    left: 0.85rem;
+  }
+
+  /* Di layar HP sempit, tombol musik & WA jadi ringkas (ikon saja) agar tidak menutupi konten */
+  .va-fab--responsive,
+  .va-fab--wa {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .va-fab--responsive .va-fab__label,
+  .va-fab--wa .va-fab__label {
+    display: none;
+  }
+
+  /* Popup WhatsApp pas dengan lebar layar HP dan tidak kepotong */
+  .va-chat--responsive {
+    position: fixed;
+    left: 0.85rem;
+    right: 0.85rem;
+    bottom: calc(8.1rem + env(safe-area-inset-bottom, 0px));
+    width: auto;
+    max-width: none;
+    max-height: 70dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .va-chat--responsive .va-chat__body {
+    overflow-y: auto;
+    max-height: calc(70dvh - 3.25rem);
+  }
+
+  .va-chat__templates {
+    max-height: 8.5rem;
+  }
+}
+
+.va-float--wa {
+  bottom: 1.25rem !important;
+  right: 1.25rem !important;
+  z-index: 900 !important;
+}
+
+.va-float--music {
+  bottom: 4.75rem !important;
+  right: 1.25rem !important;
+  z-index: 910 !important;
+}
+
+.va-float--top {
+  bottom: 1.25rem !important;
+  left: 1.25rem !important;
+  z-index: 900 !important;
+}
+
+@media (max-width: 768px) {
+  .va-float--wa {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
+    right: 0.85rem !important;
+  }
+
+  .va-float--music {
+    bottom: calc(8.25rem + env(safe-area-inset-bottom, 0px)) !important;
+    right: 0.85rem !important;
+  }
+
+  .va-float--top {
+    bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px)) !important;
+    left: 0.85rem !important;
+  }
+}

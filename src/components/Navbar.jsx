@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   CalendarCheck,
+  ChevronDown,
   ChevronRight,
   Heart,
   History,
   Home,
   Images,
+  LayoutDashboard,
   LogIn,
   LogOut,
   Mail,
@@ -39,6 +41,9 @@ export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [cartOpen, setCartOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef(null);
+
   const { user, logout } = useAuth();
   const { get } = useFetch();
   const navigate = useNavigate();
@@ -78,7 +83,10 @@ export default function Navbar() {
     const onScroll = () => {
       const s = window.scrollY > 80;
       setScrolled(s);
-      if (!s) setCartOpen(false);
+      if (!s) {
+        setCartOpen(false);
+        setUserMenuOpen(false);
+      }
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
@@ -87,23 +95,36 @@ export default function Navbar() {
   const showNav = !HERO_PAGES.includes(pathname) || scrolled;
 
   useEffect(() => {
-    const close = () => setCartOpen(false);
-    window.addEventListener("click", close);
-    return () => window.removeEventListener("click", close);
+    const handleClickOutside = (e) => {
+      setCartOpen(false);
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+        setUserMenuOpen(false);
+      }
+    };
+    window.addEventListener("click", handleClickOutside);
+    return () => window.removeEventListener("click", handleClickOutside);
   }, []);
 
   useEffect(() => {
     setSheetOpen(false);
+    setUserMenuOpen(false);
   }, [pathname]);
+
   useEffect(() => {
-    if (!sheetOpen) return undefined;
-    const onKey = (e) => e.key === "Escape" && setSheetOpen(false);
+    if (!sheetOpen && !userMenuOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        setSheetOpen(false);
+        setUserMenuOpen(false);
+      }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sheetOpen]);
+  }, [sheetOpen, userMenuOpen]);
 
   const exit = () => {
     setSheetOpen(false);
+    setUserMenuOpen(false);
     logout();
     setTimeout(() => navigate("/"), 1000);
   };
@@ -114,6 +135,24 @@ export default function Navbar() {
 
   const moreActive =
     sheetOpen || pathname === "/contact" || pathname === HISTORY_PATH;
+
+  const dropdownItemStyle = {
+    display: "flex",
+    alignItems: "center",
+    gap: "0.6rem",
+    width: "100%",
+    padding: "0.6rem 0.85rem",
+    borderRadius: 0,
+    fontSize: "0.88rem",
+    fontWeight: 500,
+    textDecoration: "none",
+    color: "inherit",
+    background: "transparent",
+    border: "none",
+    cursor: "pointer",
+    textAlign: "left",
+    transition: "background 0.15s ease",
+  };
 
   return (
     <>
@@ -144,37 +183,156 @@ export default function Navbar() {
 
         <div className="va-nav__actions">
           {user ? (
-            <>
-              <span className="va-nav__user">
-                <User size={15} /> {username}
-              </span>
-              {hasBooked && (
-                <Link
-                  to={HISTORY_PATH}
-                  className="va-btn va-btn--ghost va-btn--sm"
-                >
-                  <History size={15} /> Riwayat
-                </Link>
-              )}
-              {user?.user?.role == "admin" ? (
-                <>
-                  <Link to="/admin/hero-section" className="va-btn va-btn--sm">
-                    Dashboard
-                  </Link>
-                </>
-              ) : (
-                <></>
-              )}
-              <Link to="/booking#cek-jadwal" className="va-btn va-btn--sm">
-                Booking
-              </Link>
+            <div
+              ref={userMenuRef}
+              style={{ position: "relative", display: "inline-flex" }}
+            >
               <button
-                className="va-btn va-btn--ghost va-btn--sm"
-                onClick={exit}
+                type="button"
+                className="va-nav__user"
+                aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setUserMenuOpen((prev) => !prev);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.45rem",
+                  cursor: "pointer",
+                  background: "transparent",
+                  border: "1px solid currentColor",
+                  borderRadius: 0,
+                  padding: "0.38rem 0.85rem",
+                  font: "inherit",
+                }}
               >
-                Logout
+                <User size={15} />
+                <span>{username}</span>
+                <ChevronDown
+                  size={14}
+                  style={{
+                    transform: userMenuOpen ? "rotate(180deg)" : "rotate(0deg)",
+                    transition: "transform 0.2s ease",
+                  }}
+                />
               </button>
-            </>
+
+              {userMenuOpen && (
+                <div
+                  className="va-paper"
+                  role="menu"
+                  aria-label="Menu pengguna"
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 0.6rem)",
+                    right: 0,
+                    minWidth: "220px",
+                    padding: "0.45rem",
+                    borderRadius: 0,
+                    boxShadow: "0 14px 36px rgba(0, 0, 0, 0.16)",
+                    border: "1px solid rgba(0, 0, 0, 0.12)",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "0.2rem",
+                    zIndex: 1000,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "0.5rem 0.85rem 0.65rem",
+                      borderBottom: "1px solid rgba(0, 0, 0, 0.08)",
+                      marginBottom: "0.2rem",
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, fontSize: "0.92rem" }}>
+                      {username}
+                    </div>
+                    <small className="va-muted" style={{ fontSize: "0.75rem" }}>
+                      {user?.user?.email || "Akun Anda"}
+                    </small>
+                  </div>
+
+                  <Link
+                    to="/booking#cek-jadwal"
+                    role="menuitem"
+                    style={dropdownItemStyle}
+                    onMouseEnter={(e) =>
+                      (e.currentTarget.style.background = "rgba(0,0,0,0.05)")
+                    }
+                    onMouseLeave={(e) =>
+                      (e.currentTarget.style.background = "transparent")
+                    }
+                    onClick={() => setUserMenuOpen(false)}
+                  >
+                    <CalendarCheck size={16} />
+                    <span>Booking</span>
+                  </Link>
+
+                  {hasBooked && (
+                    <Link
+                      to={HISTORY_PATH}
+                      role="menuitem"
+                      style={dropdownItemStyle}
+                      onMouseEnter={(e) =>
+                        (e.currentTarget.style.background = "rgba(0,0,0,0.05)")
+                      }
+                      onMouseLeave={(e) =>
+                        (e.currentTarget.style.background = "transparent")
+                      }
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <History size={16} />
+                      <span>Riwayat Booking</span>
+                    </Link>
+                  )}
+
+                  {user?.user?.role == "admin" && (
+                    <Link
+                      to="/admin/hero-section"
+                      role="menuitem"
+                      style={dropdownItemStyle}
+                      onMouseEnter={(e) =>
+                        (e.currentTarget.style.background = "rgba(0,0,0,0.05)")
+                      }
+                      onMouseLeave={(e) =>
+                        (e.currentTarget.style.background = "transparent")
+                      }
+                      onClick={() => setUserMenuOpen(false)}
+                    >
+                      <LayoutDashboard size={16} />
+                      <span>Dashboard</span>
+                    </Link>
+                  )}
+
+                  <div
+                    style={{
+                      height: "1px",
+                      background: "rgba(0, 0, 0, 0.08)",
+                      margin: "0.2rem 0",
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    style={{ ...dropdownItemStyle, color: "#b91c1c" }}
+                    onMouseEnter={(e) =>
+                      (e.currentTarget.style.background = "rgba(185,28,28,0.08)")
+                    }
+                    onMouseLeave={(e) =>
+                      (e.currentTarget.style.background = "transparent")
+                    }
+                    onClick={exit}
+                  >
+                    <LogOut size={16} />
+                    <span>Logout</span>
+                  </button>
+                </div>
+              )}
+            </div>
           ) : (
             <>
               <Link to="/login" className="va-btn va-btn--ghost va-btn--sm">

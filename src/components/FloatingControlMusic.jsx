@@ -1,44 +1,61 @@
 import { Play, Pause } from "lucide-react";
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
+import "../assets/styles/villa.css";
 
 export default function FloatingControlMusic() {
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef(null);
 
-  const togglePlay = () => {
-    if (!audioRef.current) return;
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
 
-    if (isPlaying) {
-      audioRef.current.pause();
+    audio
+      .play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
+  }, []);
+
+  const togglePlay = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    if (audio.paused) {
+      audio.play().then(() => setIsPlaying(true)).catch(() => {});
     } else {
-      audioRef.current.play();
+      audio.pause();
+      setIsPlaying(false);
     }
-    setIsPlaying(!isPlaying);
   };
 
   return (
     <>
-      <audio ref={audioRef} src="/music/song.mp3" loop autoPlay />
+      <audio
+        ref={audioRef}
+        src="/music/song.mp3"
+        loop
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+      />
 
-      <div className="va-float va-float--right mb-15">
+      <div
+        className="va-float va-float--right va-float--music"
+        style={{
+          bottom: "calc(8.25rem + env(safe-area-inset-bottom, 0px))",
+          zIndex: 910,
+        }}
+      >
         <button
-          className="va-fab va-fab--square"
-          style={{ width: "auto", padding: "0 16px", gap: "8px" }}
+          type="button"
+          className="va-fab va-fab--square va-fab--responsive"
           onClick={togglePlay}
           title={isPlaying ? "Jeda musik" : "Putar musik"}
           aria-label={isPlaying ? "Jeda musik" : "Putar musik"}
         >
-          {isPlaying ? (
-            <>
-              <Pause size={18} />
-              <span>Jeda Musik</span>
-            </>
-          ) : (
-            <>
-              <Play size={18} />
-              <span>Putar Musik</span>
-            </>
-          )}
+          {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+          <span className="va-fab__label">
+            {isPlaying ? "Jeda Musik" : "Putar Musik"}
+          </span>
         </button>
       </div>
     </>

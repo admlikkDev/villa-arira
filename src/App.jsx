@@ -45,6 +45,9 @@ import EventRequestIndex from "./views/Admin/Bookings/RequestEventBooking";
 import AdminPanelLayout from "./views/layouts/AdminPanelLayout";
 import VouchersIndex from "./views/Admin/Vouchers/VouchersIndex";
 import TipeVillaDetailPage from "./views/RentalDetailPage";
+import BookingDetailPage from "./views/BookingDetailPage";
+import PaymentsIndex from "./views/Admin/Payments/Index";
+import WeddingGalleryIndex from "./views/Admin/WeddingGallery/Index";
 
 export default function App() {
   const { get } = useFetch();
@@ -148,6 +151,10 @@ export default function App() {
         {
           path: "/riwayat-pesanan",
           element: <MyBookingsPage />,
+        },
+        {
+          path: "/riwayat-pesanan/:type/:id",
+          element: <BookingDetailPage />,
         },
         {
           path: "/wedding",
@@ -274,6 +281,14 @@ export default function App() {
         {
           path: "/admin/vouchers",
           element: <VouchersIndex />,
+        },
+        {
+          path: "/admin/payments",
+          element: <PaymentsIndex />,
+        },
+        {
+          path: "/admin/wedding-gallery",
+          element: <WeddingGalleryIndex />,
         },
       ],
     },
