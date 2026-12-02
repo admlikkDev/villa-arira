@@ -29,7 +29,6 @@ import "../assets/styles/booking.css";
 /* ---------- endpoint & key ---------- */
 const EVENT_BOOKINGS_KEY = "my-event-bookings";
 const EVENT_REQUESTS_KEY = "my-event-requests";
-const eventBookingPayPath = (id) => `my-event-bookings/${id}/pay`;
 
 /* ---------- format ---------- */
 const formatDate = (iso) =>
@@ -117,8 +116,20 @@ const snapTokenFrom = (body) => {
   const d = body?.data ?? body;
   return (
     d?.snap_token ??
+    d?.payment?.snap_token ??
     d?.payments?.find((p) => p.status === "pending")?.snap_token ??
     d?.payments?.[0]?.snap_token ??
+    null
+  );
+};
+
+const redirectUrlFrom = (body) => {
+  const d = body?.data ?? body;
+  return (
+    d?.redirect_url ??
+    d?.payment?.redirect_url ??
+    d?.payments?.find((p) => p.status === "pending")?.redirect_url ??
+    d?.payments?.[0]?.redirect_url ??
     null
   );
 };
@@ -369,7 +380,7 @@ function VillaCard({ raw }) {
    ========================================================== */
 function EventBookingCard({ raw, linkedRequest, onGoToRequest }) {
   const queryClient = useQueryClient();
-  const { put } = useFetch();
+  const { get } = useFetch();
   const [confirming, setConfirming] = useState(false);
   const [paying, setPaying] = useState(false);
 
@@ -378,8 +389,10 @@ function EventBookingCard({ raw, linkedRequest, onGoToRequest }) {
   const total = raw.total_price ?? raw.price ?? pkg.price ?? 0;
   const fromRequest = Boolean(linkedRequest);
 
-  const refresh = () =>
+  const refresh = () => {
     queryClient.invalidateQueries({ queryKey: [EVENT_BOOKINGS_KEY] });
+    queryClient.invalidateQueries({ queryKey: ["event-booking-detail", String(raw.id)] });
+  };
 
   const cancel = useEventAction({
     path: `my-event-bookings/${raw.id}/cancel`,
@@ -390,13 +403,23 @@ function EventBookingCard({ raw, linkedRequest, onGoToRequest }) {
   const handlePay = async () => {
     try {
       setPaying(true);
-      const resp = await put(eventBookingPayPath(raw.id), {});
+      const resp = await get(`event-bookings/${raw.id}`);
       if (!resp.status)
         throw new Error(
-          errorText(resp.error) || "Gagal memproses pembayaran event.",
+          errorText(resp.error) || "Gagal memuat data pembayaran event.",
         );
-      const token = snapTokenFrom(resp.data);
-      if (!token) throw new Error("Token pembayaran tidak ditemukan.");
+
+      const token = snapTokenFrom(resp.data) || snapTokenFrom(raw);
+      const redirectUrl = redirectUrlFrom(resp.data) || redirectUrlFrom(raw);
+
+      if (!token) {
+        if (redirectUrl) {
+          window.location.href = redirectUrl;
+          return;
+        }
+        throw new Error("Token atau URL pembayaran tidak ditemukan.");
+      }
+
       await payWithSnap(token, refresh);
     } catch (err) {
       toast.error(errorText(err));
@@ -557,11 +580,11 @@ function EventRequestCard({ raw, focused, linkedBooking }) {
           errorText(resp.error) || "Gagal memproses pembayaran pengajuan event.",
         );
 
-      const data = resp.data?.data ?? resp.data;
       const token = snapTokenFrom(resp.data);
+      const redirectUrl = redirectUrlFrom(resp.data);
       if (!token) {
-        if (data?.redirect_url) {
-          window.location.href = data.redirect_url;
+        if (redirectUrl) {
+          window.location.href = redirectUrl;
           return;
         }
         throw new Error("Token pembayaran tidak ditemukan.");

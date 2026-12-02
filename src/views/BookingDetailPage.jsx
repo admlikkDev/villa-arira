@@ -13,6 +13,7 @@ import {
   Calendar,
   Check,
   CreditCard,
+  ExternalLink,
   FileText,
   Home,
   Loader2,
@@ -96,8 +97,20 @@ const snapTokenFrom = (body) => {
   const d = body?.data ?? body;
   return (
     d?.snap_token ??
+    d?.payment?.snap_token ??
     d?.payments?.find((p) => p.status === "pending")?.snap_token ??
     d?.payments?.[0]?.snap_token ??
+    null
+  );
+};
+
+const redirectUrlFrom = (body) => {
+  const d = body?.data ?? body;
+  return (
+    d?.redirect_url ??
+    d?.payment?.redirect_url ??
+    d?.payments?.find((p) => p.status === "pending")?.redirect_url ??
+    d?.payments?.[0]?.redirect_url ??
     null
   );
 };
@@ -229,12 +242,29 @@ export default function BookingDetailPage() {
     },
   });
 
-  /* ---------- 2. Fetch Daftar Event Bookings & Requests ---------- */
+  /* ---------- 2. Fetch Detail Event Booking (event-bookings/:id) ---------- */
   const {
-    data: eventBookings = [],
-    isLoading: loadingEventList,
-    refetch: refetchEventBookings,
+    data: eventBookingFetched,
+    isLoading: loadingEventDetail,
+    isError: errorEventDetail,
+    error: errEventDetail,
+    refetch: refetchEventDetail,
   } = useQuery({
+    queryKey: ["event-booking-detail", id],
+    enabled: enabled && type === "event-booking",
+    initialData: type === "event-booking" ? initialItem : undefined,
+    queryFn: async () => {
+      const resp = await get(`event-bookings/${id}`);
+      if (!resp.status)
+        throw new Error(
+          errorText(resp.error) || "Detail event booking tidak ditemukan.",
+        );
+      return resp.data?.data ?? resp.data;
+    },
+  });
+
+  /* ---------- 3. Fetch Daftar Event Bookings & Requests (untuk relasi) ---------- */
+  const { data: eventBookings = [], refetch: refetchEventBookings } = useQuery({
     queryKey: [EVENT_BOOKINGS_KEY],
     enabled: enabled && (type === "event-booking" || type === "event-request"),
     queryFn: async () => {
@@ -260,7 +290,7 @@ export default function BookingDetailPage() {
     },
   });
 
-  /* ---------- 3. Fetch Detail Event Request ---------- */
+  /* ---------- 4. Fetch Detail Event Request ---------- */
   const {
     data: requestFetched,
     isLoading: loadingRequestDetail,
@@ -296,6 +326,7 @@ export default function BookingDetailPage() {
       setConfirmingCancel(false);
       queryClient.invalidateQueries({ queryKey: [EVENT_BOOKINGS_KEY] });
       queryClient.invalidateQueries({ queryKey: [EVENT_REQUESTS_KEY] });
+      refetchEventDetail();
       refetchEventBookings();
       refetchEventRequests();
       refetchRequestDetail();
@@ -323,9 +354,11 @@ export default function BookingDetailPage() {
   const eventBookingItem = useMemo(() => {
     if (type !== "event-booking") return null;
     return (
-      eventBookings.find((eb) => String(eb.id) === String(id)) ?? initialItem
+      eventBookingFetched ??
+      eventBookings.find((eb) => String(eb.id) === String(id)) ??
+      initialItem
     );
-  }, [type, eventBookings, id, initialItem]);
+  }, [type, eventBookingFetched, eventBookings, id, initialItem]);
 
   const linkedRequestForBooking = useMemo(() => {
     if (!eventBookingItem) return null;
@@ -357,7 +390,7 @@ export default function BookingDetailPage() {
 
   const isLoading =
     (type === "villa" && loadingVilla && !villaRaw) ||
-    (type === "event-booking" && loadingEventList && !eventBookingItem) ||
+    (type === "event-booking" && loadingEventDetail && !eventBookingItem) ||
     (type === "event-request" &&
       loadingRequestDetail &&
       loadingRequestList &&
@@ -374,7 +407,11 @@ export default function BookingDetailPage() {
         ? eventBookingItem
         : eventRequestItem;
 
-  if ((type === "villa" && errorVilla && !villaRaw) || !activeItem) {
+  const hasLoadError =
+    (type === "villa" && errorVilla && !villaRaw) ||
+    (type === "event-booking" && errorEventDetail && !eventBookingItem);
+
+  if (hasLoadError || !activeItem) {
     return (
       <main className="va-paper">
         <section className="va-section">
@@ -385,6 +422,7 @@ export default function BookingDetailPage() {
             <h1 className="va-h2">Detail pesanan tidak ditemukan</h1>
             <p className="va-text" style={{ marginTop: "0.5rem" }}>
               {errVilla?.message ||
+                errEventDetail?.message ||
                 "Data pesanan tidak tersedia atau Anda tidak memiliki akses ke pesanan ini."}
             </p>
             <Link
@@ -477,7 +515,9 @@ export default function BookingDetailPage() {
     type === "villa"
       ? vf.code
       : type === "event-booking"
-        ? eventBookingItem.booking_code || `EVENT-#${eventBookingItem.id}`
+        ? eventBookingItem.payment?.order_id ||
+          eventBookingItem.booking_code ||
+          `EVENT-BOOKING-${eventBookingItem.id}`
         : eventRequestItem.title || `REQ-#${eventRequestItem.id}`;
 
   const activeStatus =
@@ -528,15 +568,28 @@ export default function BookingDetailPage() {
   const handlePayEventBooking = async () => {
     try {
       setPaying(true);
-      const resp = await put(`my-event-bookings/${eventBookingItem.id}/pay`, {});
+      const resp = await get(`event-bookings/${eventBookingItem.id}`);
       if (!resp.status)
         throw new Error(
-          errorText(resp.error) || "Gagal memproses pembayaran event.",
+          errorText(resp.error) || "Gagal memuat data pembayaran event.",
         );
-      const token = snapTokenFrom(resp.data);
-      if (!token) throw new Error("Token pembayaran tidak ditemukan.");
+
+      const token =
+        snapTokenFrom(resp.data) || snapTokenFrom(eventBookingItem);
+      const redirectUrl =
+        redirectUrlFrom(resp.data) || redirectUrlFrom(eventBookingItem);
+
+      if (!token) {
+        if (redirectUrl) {
+          window.location.href = redirectUrl;
+          return;
+        }
+        throw new Error("Token atau URL pembayaran tidak ditemukan.");
+      }
+
       await payWithSnap(token, () => {
         queryClient.invalidateQueries({ queryKey: [EVENT_BOOKINGS_KEY] });
+        refetchEventDetail();
         refetchEventBookings();
       });
     } catch (err) {
@@ -554,11 +607,11 @@ export default function BookingDetailPage() {
         throw new Error(
           errorText(resp.error) || "Gagal memproses pembayaran pengajuan event.",
         );
-      const data = resp.data?.data ?? resp.data;
       const token = snapTokenFrom(resp.data);
+      const redirectUrl = redirectUrlFrom(resp.data);
       if (!token) {
-        if (data?.redirect_url) {
-          window.location.href = data.redirect_url;
+        if (redirectUrl) {
+          window.location.href = redirectUrl;
           return;
         }
         throw new Error("Token pembayaran tidak ditemukan.");
@@ -597,6 +650,13 @@ export default function BookingDetailPage() {
 
   const busy =
     paying || cancelVilla.isPending || cancelEventMutation.isPending;
+
+  const ebPackage = eventBookingItem?.villa_package || {};
+  const ebPayment = eventBookingItem?.payment || null;
+  const ebUnitLabel =
+    ebPackage.type === "per_hour"
+      ? `${eventBookingItem?.quantity ?? 1} jam`
+      : `${eventBookingItem?.quantity ?? 1} paket`;
 
   return (
     <main className="va-paper" style={{ minHeight: "100vh" }}>
@@ -665,7 +725,7 @@ export default function BookingDetailPage() {
                 <h1
                   style={{
                     margin: 0,
-                    fontSize: "clamp(1.75rem, 3.5vw, 2.5rem)",
+                    fontSize: "clamp(1.65rem, 3.2vw, 2.35rem)",
                     fontWeight: 500,
                     lineHeight: 1.15,
                     letterSpacing: "-0.01em",
@@ -705,7 +765,7 @@ export default function BookingDetailPage() {
                 alignItems: "center",
               }}
             >
-              <button
+              {/* <button
                 type="button"
                 className="va-btn va-btn--ghost"
                 style={{ borderRadius: 0 }}
@@ -713,7 +773,7 @@ export default function BookingDetailPage() {
               >
                 {copied ? <Check size={15} /> : <Share2 size={15} />}
                 {copied ? "Link tersalin" : "Salin link"}
-              </button>
+              </button> */}
 
               {showVillaPay && !confirmingCancel && (
                 <button
@@ -1077,65 +1137,42 @@ export default function BookingDetailPage() {
                 alignItems: "start",
               }}
             >
-              <div>
-                <SectionHeader
-                  icon={Calendar}
-                  title="Informasi Paket & Jadwal Event"
-                />
-                <InfoGrid
-                  rows={[
-                    [
-                      "Paket Event",
-                      eventBookingItem.title ||
-                        eventBookingItem.villa_package?.title ||
-                        eventBookingItem.package_title ||
-                        "Paket event",
-                    ],
-                    [
-                      "Jumlah Tamu",
-                      eventBookingItem.guest_count
-                        ? `${eventBookingItem.guest_count} orang`
-                        : "-",
-                    ],
-                    ["Mulai Acara", formatDateTime(eventBookingItem.start_at)],
-                    [
-                      "Selesai Acara",
-                      formatDateTime(eventBookingItem.end_at),
-                    ],
-                  ]}
-                />
-              </div>
-
+              {/* KOLOM KIRI */}
               <div
                 style={{
                   display: "flex",
                   flexDirection: "column",
-                  gap: "1.25rem",
+                  gap: "1.5rem",
                 }}
               >
                 <div>
-                  <SectionHeader icon={Receipt} title="Ringkasan Biaya & Asal" />
+                  <SectionHeader
+                    icon={Calendar}
+                    title="Informasi Paket & Jadwal Event"
+                  />
                   <InfoGrid
-                    columns={1}
                     rows={[
                       [
-                        "Total Biaya Event",
-                        formatRupiah(
-                          eventBookingItem.total_price ??
-                            eventBookingItem.price ??
-                            eventBookingItem.villa_package?.price ??
-                            0,
-                        ),
+                        "Paket Event",
+                        eventBookingItem.title ||
+                          ebPackage.title ||
+                          "Paket event",
+                      ],
+                      ["Area / Subjudul", ebPackage.subtitle || null],
+                      [
+                        "Jumlah Tamu",
+                        eventBookingItem.guest_count
+                          ? `${eventBookingItem.guest_count} orang`
+                          : "-",
+                      ],
+                      ["Durasi / Kuantitas", ebUnitLabel],
+                      [
+                        "Mulai Acara",
+                        formatDateTime(eventBookingItem.start_at),
                       ],
                       [
-                        "Sumber Pemesanan",
-                        linkedRequestForBooking
-                          ? `Pengajuan event${
-                              linkedRequestForBooking.title
-                                ? `: ${linkedRequestForBooking.title}`
-                                : ""
-                            }`
-                          : "Booking paket langsung",
+                        "Selesai Acara",
+                        formatDateTime(eventBookingItem.end_at),
                       ],
                     ]}
                   />
@@ -1158,6 +1195,202 @@ export default function BookingDetailPage() {
                     </span>
                   </div>
                 )}
+              </div>
+
+              {/* KOLOM KANAN */}
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "1.5rem",
+                }}
+              >
+                <div>
+                  <SectionHeader icon={Receipt} title="Rincian Biaya Event" />
+                  <div
+                    style={{
+                      ...CARD_BOX_STYLE,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: "0.75rem",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "0.92rem",
+                      }}
+                    >
+                      <span className="va-muted">Tarif Paket</span>
+                      <strong>
+                        {formatRupiah(
+                          eventBookingItem.price ?? ebPackage.price ?? 0,
+                        )}
+                        {ebPackage.type === "per_hour" ? " / jam" : ""}
+                      </strong>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "0.92rem",
+                      }}
+                    >
+                      <span className="va-muted">Kuantitas</span>
+                      <strong>{ebUnitLabel}</strong>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        fontSize: "0.92rem",
+                      }}
+                    >
+                      <span className="va-muted">Sumber Pemesanan</span>
+                      <strong>
+                        {linkedRequestForBooking
+                          ? "Pengajuan event"
+                          : "Booking paket langsung"}
+                      </strong>
+                    </div>
+
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        paddingTop: "0.85rem",
+                        marginTop: "0.25rem",
+                        borderTop: "1px solid rgba(43, 30, 22, 0.16)",
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                        Total Tagihan
+                      </span>
+                      <strong
+                        className="va-price"
+                        style={{ fontSize: "1.2rem" }}
+                      >
+                        {formatRupiah(
+                          eventBookingItem.total_price ??
+                            eventBookingItem.price ??
+                            ebPackage.price ??
+                            0,
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <SectionHeader
+                    icon={CreditCard}
+                    title="Informasi Pembayaran"
+                  />
+                  {ebPayment ? (
+                    <div
+                      style={{
+                        ...CARD_BOX_STYLE,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "0.85rem",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          alignItems: "center",
+                          gap: "0.75rem",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: "1rem" }}>
+                            {formatRupiah(ebPayment.amount ?? 0)}
+                          </div>
+                          <div
+                            className="va-muted"
+                            style={{ fontSize: "0.78rem", marginTop: "0.2rem" }}
+                          >
+                            {ebPayment.order_id}
+                          </div>
+                        </div>
+                        <span
+                          className="va-status"
+                          data-status={String(
+                            ebPayment.status || "pending",
+                          ).toLowerCase()}
+                          style={{ borderRadius: 0 }}
+                        >
+                          {LABEL[String(ebPayment.status || "").toLowerCase()] ??
+                            humanize(ebPayment.status)}
+                        </span>
+                      </div>
+
+                      <div
+                        style={{
+                          display: "grid",
+                          gridTemplateColumns: "1fr 1fr",
+                          gap: "0.75rem",
+                          paddingTop: "0.75rem",
+                          borderTop: "1px dashed rgba(43, 30, 22, 0.15)",
+                          fontSize: "0.84rem",
+                        }}
+                      >
+                        <div>
+                          <span className="va-muted" style={{ display: "block", fontSize: "0.72rem" }}>
+                            TIPE BAYAR
+                          </span>
+                          <strong>{humanize(ebPayment.kind || "full")}</strong>
+                        </div>
+                        <div>
+                          <span className="va-muted" style={{ display: "block", fontSize: "0.72rem" }}>
+                            {ebPayment.paid_at ? "DIBAYAR PADA" : "BATAS WAKTU BAYAR"}
+                          </span>
+                          <strong>
+                            {ebPayment.paid_at
+                              ? formatDateTime(ebPayment.paid_at)
+                              : formatDateTime(
+                                  ebPayment.expires_at ||
+                                    eventBookingItem.expires_at,
+                                )}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {ebPayment.redirect_url &&
+                        String(ebPayment.status).toLowerCase() === "pending" && (
+                          <a
+                            href={ebPayment.redirect_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="va-link"
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.35rem",
+                              fontSize: "0.84rem",
+                              marginTop: "0.2rem",
+                            }}
+                          >
+                            Buka halaman pembayaran Midtrans{" "}
+                            <ExternalLink size={14} />
+                          </a>
+                        )}
+                    </div>
+                  ) : (
+                    <div
+                      style={{ ...CARD_BOX_STYLE, fontSize: "0.86rem" }}
+                      className="va-muted"
+                    >
+                      Belum ada informasi pembayaran tercatat.
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

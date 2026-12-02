@@ -67,7 +67,6 @@ function EventModal({ config, onClose }) {
     const today = new Date();
     const todayISO = toISO(today.getFullYear(), today.getMonth(), today.getDate());
 
-    // Tentukan apakah harus lewat endpoint my-event-requests
     const requiresApproval = Boolean(pkg?.requires_approval);
     const effectiveMode = mode === 'custom' ? 'custom' : requiresApproval ? 'request' : 'booking';
     const isRequestMode = effectiveMode === 'request' || effectiveMode === 'custom';
@@ -254,11 +253,11 @@ function EventModal({ config, onClose }) {
                 onClick={(e) => e.stopPropagation()}
             >
                 <header className="vp-modal__head">
-                    <div>
+                    <div style={{ minWidth: 0, paddingRight: '0.5rem' }}>
                         <span className="va-label">{MODE_LABEL[effectiveMode]}</span>
                         <h3 className="va-h3" style={{ marginTop: '0.35rem' }}>{heading}</h3>
                     </div>
-                    <button type="button" className="va-icon-btn" onClick={onClose} aria-label="Tutup">
+                    <button type="button" className="va-icon-btn" style={{ flexShrink: 0 }} onClick={onClose} aria-label="Tutup">
                         <X size={18} strokeWidth={1.5} />
                     </button>
                 </header>
@@ -300,7 +299,7 @@ function EventModal({ config, onClose }) {
                                 </p>
                             </div>
 
-                            <div className="vp-fields">
+                            <div className="vp-fields" style={{ minWidth: 0 }}>
                                 <div className="vp-row">
                                     <div className="va-field">
                                         <label className="va-label" htmlFor="vp-start">Jam mulai</label>
@@ -378,7 +377,7 @@ function EventModal({ config, onClose }) {
 
                                 {!user && (
                                     <div className="va-alert" role="alert">
-                                        <AlertCircle size={16} />
+                                        <AlertCircle size={16} style={{ flexShrink: 0 }} />
                                         <span>
                                             Anda perlu <Link to="/login" className="va-link">login</Link> terlebih dahulu untuk mengirim.
                                         </span>
@@ -386,7 +385,7 @@ function EventModal({ config, onClose }) {
                                 )}
                                 {error && (
                                     <div className="va-alert" role="alert">
-                                        <AlertCircle size={16} />
+                                        <AlertCircle size={16} style={{ flexShrink: 0 }} />
                                         <span>{error}</span>
                                     </div>
                                 )}
@@ -451,7 +450,6 @@ const HIGHLIGHTS = [
     },
 ];
 
-// Karena field `type` pada API bernilai "wedding", gunakan penanda `mediaType`
 const isVideo = (item) => item?.mediaType === 'video' || Boolean(item?.video && !item?.image);
 const srcOf = (item) => item?.video ?? item?.image ?? item?.url ?? '';
 
@@ -462,7 +460,6 @@ export default function WeddingPage() {
     const [active, setActive] = useState(null);
     const [modal, setModal] = useState(null);
 
-    // Fetch foto wedding (galleries?type=wedding) dan video wedding (video-galleries?type=wedding)
     const { data, isLoading, isError, error } = useQuery({
         queryKey: ['wedding-gallery'],
         queryFn: async () => {
@@ -574,7 +571,7 @@ export default function WeddingPage() {
     };
 
     return (
-        <>
+        <div className="vw-page-root">
             <header className="va-ink vw-hero">
                 {heroMedia &&
                     (isVideo(heroMedia) ? (
@@ -621,9 +618,9 @@ export default function WeddingPage() {
                             <strong>{videoCount}</strong>
                             <span>Video</span>
                         </div>
-                        <div className="vw-stat">
+                        <div className="vw-stat vw-stat--wide">
                             <strong>Cisarua</strong>
-                            <span>Bandung Barat</span>
+                            <span>Jawa Barat</span>
                         </div>
                     </div>
                 </div>
@@ -694,7 +691,7 @@ export default function WeddingPage() {
                         </div>
                     ) : isError ? (
                         <div className="va-alert" role="alert">
-                            <AlertCircle size={16} />
+                            <AlertCircle size={16} style={{ flexShrink: 0 }} />
                             <span>Gagal memuat galeri: {String(error?.message ?? error)}</span>
                         </div>
                     ) : shown.length === 0 ? (
@@ -832,6 +829,6 @@ export default function WeddingPage() {
             )}
 
             {modal && <EventModal config={modal} onClose={() => setModal(null)} />}
-        </>
+        </div>
     );
 }

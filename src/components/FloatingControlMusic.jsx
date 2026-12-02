@@ -1,27 +1,54 @@
 import { Play, Pause } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
+import { useLocation } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import useFetch from "../hooks/useFetch";
 import "../assets/styles/villa.css";
 
 export default function FloatingControlMusic() {
+  const { pathname } = useLocation();
+  const { get } = useFetch();
+
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef(null);
 
+  const { data: appData } = useQuery({
+    queryKey: ["application-settings"],
+    queryFn: async () => {
+      const resp = await get("application");
+      if (!resp.status) return null;
+      return resp.data?.data ?? resp.data;
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const isWeddingPage =
+    pathname === "/wedding" || pathname.startsWith("/wedding/");
+
+  const musicSrc = isWeddingPage
+    ? appData?.wedding_music || appData?.music || "/music/song.mp3"
+    : appData?.music || "/music/song.mp3";
+
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || !musicSrc) return;
 
+    audio.load();
     audio
       .play()
       .then(() => setIsPlaying(true))
       .catch(() => setIsPlaying(false));
-  }, []);
+  }, [musicSrc]);
 
   const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio) return;
 
     if (audio.paused) {
-      audio.play().then(() => setIsPlaying(true)).catch(() => {});
+      audio
+        .play()
+        .then(() => setIsPlaying(true))
+        .catch(() => {});
     } else {
       audio.pause();
       setIsPlaying(false);
@@ -32,7 +59,7 @@ export default function FloatingControlMusic() {
     <>
       <audio
         ref={audioRef}
-        src="/music/song.mp3"
+        src={musicSrc}
         loop
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}

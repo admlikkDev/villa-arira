@@ -22,11 +22,27 @@ import "../../../assets/styles/villa.css";
 const PAGE_SIZE = 8;
 
 const STATUS_BADGE = {
-  pending: { label: "Pending", bg: "rgba(245, 158, 11, 0.12)", color: "#d97706" },
+  pending: {
+    label: "Pending",
+    bg: "rgba(245, 158, 11, 0.12)",
+    color: "#d97706",
+  },
   paid: { label: "Paid", bg: "rgba(16, 185, 129, 0.12)", color: "#059669" },
-  checked_in: { label: "Checked In", bg: "rgba(59, 130, 246, 0.12)", color: "#2563eb" },
-  completed: { label: "Completed", bg: "rgba(107, 114, 128, 0.12)", color: "#4b5563" },
-  cancelled: { label: "Cancelled", bg: "rgba(239, 68, 68, 0.12)", color: "#dc2626" },
+  checked_in: {
+    label: "Checked In",
+    bg: "rgba(59, 130, 246, 0.12)",
+    color: "#2563eb",
+  },
+  completed: {
+    label: "Completed",
+    bg: "rgba(107, 114, 128, 0.12)",
+    color: "#4b5563",
+  },
+  cancelled: {
+    label: "Cancelled",
+    bg: "rgba(239, 68, 68, 0.12)",
+    color: "#dc2626",
+  },
 };
 
 const fmtDateTime = (dt) => {
@@ -59,7 +75,13 @@ export default function EventBookingIndex() {
     isError,
     error,
   } = useQuery({
-    queryKey: ["admin-event-bookings", page, PAGE_SIZE, statusFilter, typeFilter],
+    queryKey: [
+      "admin-event-bookings",
+      page,
+      PAGE_SIZE,
+      statusFilter,
+      typeFilter,
+    ],
     queryFn: async () => {
       const params = new URLSearchParams({
         page: String(page),
@@ -71,7 +93,11 @@ export default function EventBookingIndex() {
 
       const resp = await get(`event-bookings?${params.toString()}`);
       if (!resp.status) {
-        throw new Error(typeof resp.error === "string" ? resp.error : "Gagal memuat event bookings");
+        throw new Error(
+          typeof resp.error === "string"
+            ? resp.error
+            : "Gagal memuat event bookings",
+        );
       }
       return resp.data;
     },
@@ -86,7 +112,9 @@ export default function EventBookingIndex() {
 
   const totalPages =
     rawData?.pagination?.total_pages ||
-    Math.ceil((rawData?.pagination?.total_items || bookings.length) / PAGE_SIZE) ||
+    Math.ceil(
+      (rawData?.pagination?.total_items || bookings.length) / PAGE_SIZE,
+    ) ||
     1;
 
   // Filter pencarian lokal (nama tamu / nama paket / kode booking)
@@ -107,9 +135,18 @@ export default function EventBookingIndex() {
   const actionMutation = useMutation({
     mutationFn: async ({ id, action }) => {
       // Endpoint sesuai koleksi Postman: event-bookings/:id/check-in | complete | cancel
-      const resp = await put(`event-bookings/${id}/${action}`, {});
+      const resp = await put(
+        action === "cancel"
+          ? `my-event-bookings/${id}/cancel`
+          : `event-bookings/${id}/${action}`,
+        {},
+      );
       if (!resp.status) {
-        throw new Error(typeof resp.error === "string" ? resp.error : `Gagal memproses ${action}`);
+        throw new Error(
+          typeof resp.error === "string"
+            ? resp.error
+            : `Gagal memproses ${action}`,
+        );
       }
       return resp.data;
     },
@@ -135,7 +172,8 @@ export default function EventBookingIndex() {
         <div>
           <h2 className="va-adm-title">Manajemen Event Booking</h2>
           <p className="va-text">
-            Kelola jadwal acara, status pembayaran, check-in, dan penyelesaian event reguler.{" "}
+            Kelola jadwal acara, status pembayaran, check-in, dan penyelesaian
+            event reguler.{" "}
             {!isLoading && !isError && (
               <span className="va-adm-count">
                 · {rawData?.pagination?.total_items ?? bookings.length} data
@@ -155,7 +193,9 @@ export default function EventBookingIndex() {
         }}
       >
         <div className="va-field">
-          <label className="va-label" htmlFor="eb-search">Cari Booking / Tamu</label>
+          <label className="va-label" htmlFor="eb-search">
+            Cari Booking / Tamu
+          </label>
           <div style={{ position: "relative" }}>
             <input
               id="eb-search"
@@ -179,7 +219,9 @@ export default function EventBookingIndex() {
         </div>
 
         <div className="va-field">
-          <label className="va-label" htmlFor="eb-status">Filter Status</label>
+          <label className="va-label" htmlFor="eb-status">
+            Filter Status
+          </label>
           <select
             id="eb-status"
             className="va-input"
@@ -199,7 +241,9 @@ export default function EventBookingIndex() {
         </div>
 
         <div className="va-field">
-          <label className="va-label" htmlFor="eb-type">Tipe Tarif</label>
+          <label className="va-label" htmlFor="eb-type">
+            Tipe Tarif
+          </label>
           <select
             id="eb-type"
             className="va-input"
@@ -231,7 +275,9 @@ export default function EventBookingIndex() {
       ) : filtered.length === 0 ? (
         <div className="va-empty">
           <strong>Tidak ada Event Booking</strong>
-          <p className="va-text">Belum ada data pemesanan event yang sesuai dengan filter saat ini.</p>
+          <p className="va-text">
+            Belum ada data pemesanan event yang sesuai dengan filter saat ini.
+          </p>
         </div>
       ) : (
         <>
@@ -264,8 +310,21 @@ export default function EventBookingIndex() {
                     }}
                   >
                     <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", marginBottom: "0.3rem" }}>
-                        <span style={{ fontSize: "0.75rem", fontFamily: "monospace", color: "var(--muted)" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.6rem",
+                          marginBottom: "0.3rem",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: "0.75rem",
+                            fontFamily: "monospace",
+                            color: "var(--muted)",
+                          }}
+                        >
                           #{item.booking_code || item.id}
                         </span>
                         <span
@@ -280,21 +339,47 @@ export default function EventBookingIndex() {
                           {badge.label}
                         </span>
                       </div>
-                      <h3 style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--fg)" }}>
+                      <h3
+                        style={{
+                          fontSize: "1.1rem",
+                          fontWeight: 700,
+                          color: "var(--fg)",
+                        }}
+                      >
                         {pkg.title || item.package_title || "Paket Event"}
                       </h3>
-                      <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginTop: "0.15rem" }}>
-                        Pemesan: <strong style={{ color: "var(--fg)" }}>{user.name || item.user_name || "Tamu"}</strong>
+                      <p
+                        style={{
+                          fontSize: "0.85rem",
+                          color: "var(--muted)",
+                          marginTop: "0.15rem",
+                        }}
+                      >
+                        Pemesan:{" "}
+                        <strong style={{ color: "var(--fg)" }}>
+                          {user.name || item.user_name || "Tamu"}
+                        </strong>
                         {user.email ? ` (${user.email})` : ""}
                       </p>
                     </div>
 
                     <div style={{ textAlign: "right" }}>
-                      <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--fg)", display: "block" }}>
+                      <span
+                        style={{
+                          fontSize: "1.1rem",
+                          fontWeight: 700,
+                          color: "var(--fg)",
+                          display: "block",
+                        }}
+                      >
                         {formatRupiah(item.total_price ?? pkg.price ?? 0)}
                       </span>
-                      <span style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
-                        {pkg.type === "per_hour" ? "Tarif Per Jam" : "Sekali Acara"}
+                      <span
+                        style={{ fontSize: "0.75rem", color: "var(--muted)" }}
+                      >
+                        {pkg.type === "per_hour"
+                          ? "Tarif Per Jam"
+                          : "Sekali Acara"}
                       </span>
                     </div>
                   </div>
@@ -311,15 +396,33 @@ export default function EventBookingIndex() {
                       fontSize: "0.85rem",
                     }}
                   >
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Calendar size={15} />
                       Mulai: <strong>{fmtDateTime(item.start_at)}</strong>
                     </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Clock size={15} />
                       Selesai: <strong>{fmtDateTime(item.end_at)}</strong>
                     </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Users size={15} />
                       Tamu: <strong>{item.guest_count} orang</strong>
                     </span>
@@ -372,7 +475,10 @@ export default function EventBookingIndex() {
                       <button
                         type="button"
                         className="va-btn va-btn--ghost va-btn--sm"
-                        style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.3)" }}
+                        style={{
+                          color: "#ef4444",
+                          borderColor: "rgba(239, 68, 68, 0.3)",
+                        }}
                         onClick={() =>
                           setConfirmAction({
                             id: item.id,
@@ -390,8 +496,18 @@ export default function EventBookingIndex() {
             })}
           </div>
 
-          <div style={{ marginTop: "1.5rem", display: "flex", justifyContent: "flex-end" }}>
-            <Pagination page={page} totalPages={totalPages} onChange={(p) => setPage(p)} />
+          <div
+            style={{
+              marginTop: "1.5rem",
+              display: "flex",
+              justifyContent: "flex-end",
+            }}
+          >
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onChange={(p) => setPage(p)}
+            />
           </div>
         </>
       )}
@@ -420,13 +536,28 @@ export default function EventBookingIndex() {
             }}
           >
             <h3 className="va-h3" style={{ marginBottom: "0.5rem" }}>
-              Konfirmasi {confirmAction.action === "check-in" ? "Check-In" : confirmAction.action === "complete" ? "Penyelesaian" : "Pembatalan"}
+              Konfirmasi{" "}
+              {confirmAction.action === "check-in"
+                ? "Check-In"
+                : confirmAction.action === "complete"
+                  ? "Penyelesaian"
+                  : "Pembatalan"}
             </h3>
-            <p className="va-text" style={{ marginBottom: "1.5rem", fontSize: "0.9rem" }}>
-              Apakah Anda yakin ingin memproses <strong>{confirmAction.action}</strong> untuk{" "}
+            <p
+              className="va-text"
+              style={{ marginBottom: "1.5rem", fontSize: "0.9rem" }}
+            >
+              Apakah Anda yakin ingin memproses{" "}
+              <strong>{confirmAction.action}</strong> untuk{" "}
               <strong>{confirmAction.title}</strong>?
             </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem" }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "flex-end",
+                gap: "0.5rem",
+              }}
+            >
               <button
                 type="button"
                 className="va-btn va-btn--ghost"
@@ -438,11 +569,19 @@ export default function EventBookingIndex() {
               <button
                 type="button"
                 className="va-btn"
-                style={confirmAction.action === "cancel" ? { background: "#ef4444", color: "#fff" } : {}}
+                style={
+                  confirmAction.action === "cancel"
+                    ? { background: "#ef4444", color: "#fff" }
+                    : {}
+                }
                 disabled={actionMutation.isPending}
                 onClick={() => actionMutation.mutate(confirmAction)}
               >
-                {actionMutation.isPending ? <Loader2 className="va-spin" size={16} /> : "Ya, Lanjutkan"}
+                {actionMutation.isPending ? (
+                  <Loader2 className="va-spin" size={16} />
+                ) : (
+                  "Ya, Lanjutkan"
+                )}
               </button>
             </div>
           </div>

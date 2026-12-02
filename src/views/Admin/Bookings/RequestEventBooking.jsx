@@ -39,6 +39,13 @@ const fmtDateTime = (dt) => {
   });
 };
 
+const getErrorMsg = (resp, fallback) => {
+  if (resp?.message) return resp.message;
+  if (typeof resp?.error === "string") return resp.error;
+  if (typeof resp?.error?.general === "string") return resp.error.general;
+  return fallback;
+};
+
 export default function EventRequestIndex() {
   const { get, put } = useFetch();
   const queryClient = useQueryClient();
@@ -70,7 +77,7 @@ export default function EventRequestIndex() {
 
       const resp = await get(`event-requests?${params.toString()}`);
       if (!resp.status) {
-        throw new Error(typeof resp.error === "string" ? resp.error : "Gagal memuat event requests");
+        throw new Error(getErrorMsg(resp, "Gagal memuat event requests"));
       }
       return resp.data;
     },
@@ -107,7 +114,7 @@ export default function EventRequestIndex() {
     mutationFn: async ({ id, decision, payload }) => {
       const resp = await put(`event-requests/${id}/${decision}`, payload);
       if (!resp.status) {
-        throw new Error(typeof resp.error === "string" ? resp.error : `Gagal memproses ${decision}`);
+        throw new Error(getErrorMsg(resp, `Gagal memproses ${decision}`));
       }
       return resp.data;
     },

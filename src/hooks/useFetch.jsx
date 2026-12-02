@@ -61,7 +61,11 @@ export default function useFetch() {
                 const resp = await axiosProvider.put(path, value, getConfig(value));
                 return { status: true, data: resp.data };
             } catch (error) {
-                return { status: false, error: formatErr(error) };
+                return {
+                    status: false,
+                    message: error.response?.data?.message || "",
+                    error: formatErr(error),
+                };
             }
         },
         destroy: async (path, value = null) => {

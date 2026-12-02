@@ -15,7 +15,7 @@ export default function Homepage() {
             <Hero />
             <InformasiSingkat />
             <AturanVilla />
-            <PilihanSewa />
+            {/* <PilihanSewa /> */}
             <FasilitasVilla />
             <WisataTerdekat />
             <ReviewVilla />
