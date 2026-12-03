@@ -160,7 +160,7 @@ export default function EventRequestDetail() {
       <div style={{ display: "grid", gap: "1rem" }}>
         <div>
           <Link
-            to="/admin/event-requests"
+            to="/admin/request-event-bookings"
             className="va-btn va-btn--ghost va-btn--sm"
           >
             <ArrowLeft size={15} /> Kembali ke daftar event request
@@ -224,7 +224,7 @@ export default function EventRequestDetail() {
       {/* Navigasi Atas */}
       <div style={{ marginBottom: "1rem" }}>
         <Link
-          to="/admin/event-requests"
+          to="/admin/request-event-bookings"
           className="va-btn va-btn--ghost va-btn--sm"
         >
           <ArrowLeft size={15} /> Kembali ke Manajemen Event Request
