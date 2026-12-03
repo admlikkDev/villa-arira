@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   AlertCircle,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Edit3,
@@ -44,11 +45,28 @@ const formatDateTime = (iso) => {
   });
 };
 
+const formatFileSize = (bytes) => {
+  if (!bytes) return "";
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+};
+
 const INITIAL_FORM = {
   title: "",
   description: "",
   sort_order: 1,
   file: null,
+};
+
+const isVideoProcessing = (item) => {
+  if (!item) return false;
+  const st = String(item.status || "").toLowerCase();
+  if (st === "ready") return false;
+  if (st === "failed" || st === "error") return false;
+  return Boolean(st) || !item.video;
 };
 
 export default function WeddingGalleryIndex() {
@@ -68,13 +86,20 @@ export default function WeddingGalleryIndex() {
   const [mediaPreview, setMediaPreview] = useState("");
   const [formErrors, setFormErrors] = useState({});
 
+  // State progress bar upload & kompresi
+  // phase: 'idle' | 'uploading' | 'compressing' | 'done'
+  const [uploadPhase, setUploadPhase] = useState("idle");
+  const [uploadPercent, setUploadPercent] = useState(0);
+  const [processingVideoId, setProcessingVideoId] = useState(null);
+  const progressTimerRef = useRef(null);
+
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const isPhoto = activeTab === "photo";
   const currentEndpoint = ENDPOINTS[activeTab];
   const fileFieldName = isPhoto ? "image" : "video";
 
-  // Fetch data foto atau video wedding sesuai tab aktif
+  // 1. Query utama untuk tabel (dipaginasi)
   const {
     data: listResult,
     isLoading,
@@ -125,12 +150,114 @@ export default function WeddingGalleryIndex() {
     total_pages: 1,
   };
 
+  // 2. Query khusus polling status kompresi memakai unpage=true (tanpa paginasi)
+  const hasAnyProcessingInTable =
+    activeTab === "video" && items.some(isVideoProcessing);
+
+  const { data: unpagedVideos = [] } = useQuery({
+    queryKey: ["admin-wedding-videos-processing"],
+    enabled:
+      activeTab === "video" &&
+      (Boolean(processingVideoId) || hasAnyProcessingInTable),
+    queryFn: async () => {
+      const params = new URLSearchParams({
+        type: GALLERY_TYPE,
+        unpage: "true",
+      });
+      const resp = await get(`video-galleries?${params.toString()}`);
+      if (!resp.status) return [];
+      const body = resp.data ?? {};
+      return Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body)
+          ? body
+          : [];
+    },
+    refetchInterval: 3000,
+  });
+
+  // 3. Sinkronkan status dari hasil unpage=true ke modal & tabel utama
+  useEffect(() => {
+    if (activeTab !== "video" || unpagedVideos.length === 0) return;
+
+    const statusChanged = items.some((row) => {
+      const fresh = unpagedVideos.find((v) => Number(v.id) === Number(row.id));
+      return fresh && fresh.status !== row.status;
+    });
+    if (statusChanged) {
+      queryClient.invalidateQueries({
+        queryKey: ["admin-wedding-media", "video"],
+      });
+    }
+
+    if (!processingVideoId) return;
+    const target = unpagedVideos.find(
+      (it) => Number(it.id) === Number(processingVideoId),
+    );
+    if (!target) return;
+
+    const st = String(target.status || "").toLowerCase();
+    if (st === "ready") {
+      setUploadPhase("done");
+      setUploadPercent(100);
+      toast.success("Video selesai dikompres dan siap ditayangkan!");
+      queryClient.invalidateQueries({
+        queryKey: ["admin-wedding-media", "video"],
+      });
+      const t = setTimeout(() => {
+        setProcessingVideoId(null);
+        resetFormState();
+      }, 900);
+      return () => clearTimeout(t);
+    }
+
+    if (st === "failed" || st === "error") {
+      setProcessingVideoId(null);
+      setUploadPhase("idle");
+      setFormErrors({
+        general: "Proses kompresi video gagal di server. Silakan coba lagi.",
+      });
+      toast.error("Kompresi video gagal.");
+    }
+  }, [activeTab, unpagedVideos, items, processingVideoId, queryClient]);
+
+  useEffect(() => {
+    return () => {
+      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
+    };
+  }, []);
+
+  const stopSimulatedProgress = () => {
+    if (progressTimerRef.current) {
+      clearInterval(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+  };
+
+  const startSimulatedProgress = () => {
+    stopSimulatedProgress();
+    setUploadPhase("uploading");
+    setUploadPercent(8);
+
+    progressTimerRef.current = setInterval(() => {
+      setUploadPercent((prev) => {
+        if (prev < 65) return prev + 7;
+        if (prev < 88) return prev + 2;
+        return prev;
+      });
+    }, 350);
+  };
+
   const resetFormState = () => {
+    stopSimulatedProgress();
     setFormOpen(false);
     setEditingItem(null);
     setFormData(INITIAL_FORM);
     setMediaPreview("");
     setFormErrors({});
+    setUploadPhase("idle");
+    setUploadPercent(0);
+    setProcessingVideoId(null);
   };
 
   const closeFormModal = () => {
@@ -154,6 +281,9 @@ export default function WeddingGalleryIndex() {
     });
     setMediaPreview("");
     setFormErrors({});
+    setUploadPhase("idle");
+    setUploadPercent(0);
+    setProcessingVideoId(null);
     setFormOpen(true);
   };
 
@@ -167,6 +297,9 @@ export default function WeddingGalleryIndex() {
     });
     setMediaPreview(isPhoto ? item.image || "" : item.video || "");
     setFormErrors({});
+    setUploadPhase("idle");
+    setUploadPercent(0);
+    setProcessingVideoId(null);
     setFormOpen(true);
   };
 
@@ -174,6 +307,7 @@ export default function WeddingGalleryIndex() {
     const { name, value, files } = e.target;
     if (files && files[0]) {
       const file = files[0];
+      setFormErrors((prev) => ({ ...prev, file: undefined }));
       setFormData((prev) => ({ ...prev, file }));
       setMediaPreview(URL.createObjectURL(file));
     } else {
@@ -181,9 +315,14 @@ export default function WeddingGalleryIndex() {
     }
   };
 
-  // Mutasi Create & Update (otomatis type: "wedding")
+  // Mutasi Create & Update
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const hasNewVideoFile = !isPhoto && formData.file instanceof File;
+      if (hasNewVideoFile) {
+        startSimulatedProgress();
+      }
+
       const fd = new FormData();
       fd.append("title", formData.title.trim());
       fd.append("description", formData.description.trim());
@@ -201,20 +340,45 @@ export default function WeddingGalleryIndex() {
       if (!resp.status) throw resp.error;
       return resp.data;
     },
-    onSuccess: () => {
+    onSuccess: (respData) => {
+      stopSimulatedProgress();
+      const savedItem = respData?.data ?? respData;
       const label = isPhoto ? "Foto" : "Video";
+
+      queryClient.invalidateQueries({
+        queryKey: ["admin-wedding-media", activeTab],
+      });
+
+      // Jika upload video baru dan statusnya belum 'ready' (sedang dikompres server)
+      if (
+        !isPhoto &&
+        formData.file instanceof File &&
+        savedItem?.id &&
+        String(savedItem.status || "").toLowerCase() !== "ready"
+      ) {
+        setUploadPhase("compressing");
+        setUploadPercent(95);
+        setProcessingVideoId(savedItem.id);
+        toast.info("Video berhasil diunggah. Server sedang mengompres video…");
+        return;
+      }
+
+      if (!isPhoto && formData.file instanceof File) {
+        setUploadPhase("done");
+        setUploadPercent(100);
+      }
+
       toast.success(
         editingItem
           ? `${label} gallery wedding berhasil diperbarui!`
           : `${label} gallery wedding berhasil ditambahkan!`,
       );
-      queryClient.invalidateQueries({
-        queryKey: ["admin-wedding-media", activeTab],
-      });
-      // Tutup modal langsung tanpa terblokir pengecekan isPending
       resetFormState();
     },
     onError: (err) => {
+      stopSimulatedProgress();
+      setUploadPhase("idle");
+      setUploadPercent(0);
       if (typeof err === "object" && err !== null) {
         setFormErrors(err.message ? { general: err.message, ...err } : err);
       } else {
@@ -224,7 +388,7 @@ export default function WeddingGalleryIndex() {
     },
   });
 
-  // Mutasi Delete menggunakan destroy()
+  // Mutasi Delete
   const deleteMutation = useMutation({
     mutationFn: async (id) => {
       const resp = await destroy(`${currentEndpoint}/${id}`);
@@ -274,6 +438,9 @@ export default function WeddingGalleryIndex() {
     setSearch(searchInput);
   };
 
+  const isBusyUploading =
+    saveMutation.isPending || uploadPhase === "compressing";
+
   return (
     <div>
       {/* Header */}
@@ -319,7 +486,11 @@ export default function WeddingGalleryIndex() {
           aria-selected={isPhoto}
           className="va-tab"
           onClick={() => switchTab("photo")}
-          style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.45rem",
+          }}
         >
           <ImageIcon size={15} /> Foto Wedding
         </button>
@@ -329,7 +500,11 @@ export default function WeddingGalleryIndex() {
           aria-selected={!isPhoto}
           className="va-tab"
           onClick={() => switchTab("video")}
-          style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.45rem",
+          }}
         >
           <Film size={15} /> Video Wedding
         </button>
@@ -467,6 +642,11 @@ export default function WeddingGalleryIndex() {
                 <th style={{ padding: "0.85rem 1rem" }}>
                   Judul &amp; Deskripsi
                 </th>
+                {!isPhoto && (
+                  <th style={{ padding: "0.85rem 1rem", width: "160px" }}>
+                    Status
+                  </th>
+                )}
                 <th style={{ padding: "0.85rem 1rem" }}>Diperbarui</th>
                 <th style={{ padding: "0.85rem 1rem", textAlign: "right" }}>
                   Aksi
@@ -476,6 +656,8 @@ export default function WeddingGalleryIndex() {
             <tbody>
               {items.map((item) => {
                 const mediaUrl = isPhoto ? item.image : item.video;
+                const processing = !isPhoto && isVideoProcessing(item);
+                const statusLower = String(item.status || "").toLowerCase();
 
                 return (
                   <tr
@@ -487,7 +669,35 @@ export default function WeddingGalleryIndex() {
                     </td>
 
                     <td style={{ padding: "0.85rem 1rem" }}>
-                      {mediaUrl ? (
+                      {processing ? (
+                        <div
+                          style={{
+                            width: "190px",
+                            height: "112px",
+                            background: "var(--bg)",
+                            border: "1px dashed rgba(0,0,0,0.25)",
+                            display: "grid",
+                            placeItems: "center",
+                            padding: "0.75rem",
+                            textAlign: "center",
+                          }}
+                        >
+                          <div
+                            style={{
+                              display: "grid",
+                              gap: "0.35rem",
+                              placeItems: "center",
+                            }}
+                          >
+                            <Loader2 size={20} className="va-spin" />
+                            <span
+                              style={{ fontSize: "0.74rem", fontWeight: 600 }}
+                            >
+                              Mengompres video…
+                            </span>
+                          </div>
+                        </div>
+                      ) : mediaUrl ? (
                         <div
                           style={{
                             width: "190px",
@@ -542,6 +752,76 @@ export default function WeddingGalleryIndex() {
                         {item.description || "-"}
                       </p>
                     </td>
+
+                    {!isPhoto && (
+                      <td style={{ padding: "0.85rem 1rem" }}>
+                        {statusLower === "ready" ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              padding: "0.18rem 0.55rem",
+                              background: "rgba(16, 185, 129, 0.12)",
+                              color: "#059669",
+                            }}
+                          >
+                            <CheckCircle2 size={13} /> Ready
+                          </span>
+                        ) : statusLower === "failed" ||
+                          statusLower === "error" ? (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "0.3rem",
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                              padding: "0.18rem 0.55rem",
+                              background: "rgba(239, 68, 68, 0.12)",
+                              color: "#dc2626",
+                            }}
+                          >
+                            Failed
+                          </span>
+                        ) : (
+                          <div style={{ display: "grid", gap: "0.35rem" }}>
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "0.35rem",
+                                fontSize: "0.75rem",
+                                fontWeight: 700,
+                                color: "#d97706",
+                              }}
+                            >
+                              <Loader2 size={13} className="va-spin" />{" "}
+                              {item.status || "Processing"}
+                            </span>
+                            <div
+                              style={{
+                                width: "100%",
+                                height: "4px",
+                                background: "rgba(0,0,0,0.08)",
+                                overflow: "hidden",
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: "70%",
+                                  height: "100%",
+                                  background: "#d97706",
+                                  transition: "width 0.4s ease",
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    )}
 
                     <td style={{ padding: "0.85rem 1rem", fontSize: "0.8rem" }}>
                       <div>{formatDateTime(item.updated_at)}</div>
@@ -717,6 +997,84 @@ export default function WeddingGalleryIndex() {
                 </div>
               )}
 
+              {/* Progress Bar Upload & Kompresi Video */}
+              {!isPhoto && uploadPhase !== "idle" && (
+                <div
+                  style={{
+                    padding: "1rem",
+                    background: "var(--bg)",
+                    border: "1px solid var(--fg)",
+                    display: "grid",
+                    gap: "0.55rem",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "0.5rem",
+                      fontSize: "0.85rem",
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "0.45rem",
+                      }}
+                    >
+                      {uploadPhase === "done" ? (
+                        <CheckCircle2 size={16} style={{ color: "#059669" }} />
+                      ) : (
+                        <Loader2 size={16} className="va-spin" />
+                      )}
+                      {uploadPhase === "uploading" &&
+                        "1/2 Mengunggah file video ke server…"}
+                      {uploadPhase === "compressing" &&
+                        "2/2 Server sedang mengompres video…"}
+                      {uploadPhase === "done" &&
+                        "Selesai! Video berhasil dikompres."}
+                    </span>
+                    <span style={{ fontFamily: "monospace" }}>
+                      {uploadPercent}%
+                    </span>
+                  </div>
+
+                  {/* Bar Track */}
+                  <div
+                    style={{
+                      width: "100%",
+                      height: "8px",
+                      background: "rgba(0,0,0,0.1)",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${uploadPercent}%`,
+                        height: "100%",
+                        background:
+                          uploadPhase === "done" ? "#059669" : "var(--fg)",
+                        transition: "width 0.35s ease",
+                      }}
+                    />
+                  </div>
+
+                  <p
+                    className="va-muted"
+                    style={{ fontSize: "0.78rem", margin: 0 }}
+                  >
+                    {uploadPhase === "uploading"
+                      ? "Mohon tunggu, jangan tutup halaman saat file sedang diunggah."
+                      : uploadPhase === "compressing"
+                        ? "Kompresi video berjalan di server. Anda bisa menunggu di sini atau menutup jendela ini — status di tabel akan otomatis berubah menjadi Ready."
+                        : "Video sudah siap ditampilkan di halaman Wedding."}
+                  </p>
+                </div>
+              )}
+
               <div
                 style={{
                   display: "grid",
@@ -740,7 +1098,7 @@ export default function WeddingGalleryIndex() {
                     }
                     value={formData.title}
                     onChange={handleInputChange}
-                    disabled={saveMutation.isPending}
+                    disabled={isBusyUploading}
                     style={{ borderRadius: 0 }}
                   />
                   {formErrors.title && (
@@ -760,7 +1118,7 @@ export default function WeddingGalleryIndex() {
                     className="va-input"
                     value={formData.sort_order}
                     onChange={handleInputChange}
-                    disabled={saveMutation.isPending}
+                    disabled={isBusyUploading}
                     style={{ borderRadius: 0 }}
                   />
                   {formErrors.sort_order && (
@@ -781,7 +1139,7 @@ export default function WeddingGalleryIndex() {
                   placeholder="Deskripsi singkat momen atau konsep wedding…"
                   value={formData.description}
                   onChange={handleInputChange}
-                  disabled={saveMutation.isPending}
+                  disabled={isBusyUploading}
                   style={{ borderRadius: 0 }}
                 />
                 {formErrors.description && (
@@ -807,9 +1165,18 @@ export default function WeddingGalleryIndex() {
                   }
                   className="va-input"
                   onChange={handleInputChange}
-                  disabled={saveMutation.isPending}
+                  disabled={isBusyUploading}
                   style={{ borderRadius: 0 }}
                 />
+                {formData.file instanceof File && (
+                  <p
+                    className="va-muted"
+                    style={{ fontSize: "0.78rem", marginTop: "0.3rem" }}
+                  >
+                    File dipilih: <strong>{formData.file.name}</strong> (
+                    {formatFileSize(formData.file.size)})
+                  </p>
+                )}
                 {(formErrors.file ||
                   formErrors.image ||
                   formErrors.video) && (
@@ -869,17 +1236,23 @@ export default function WeddingGalleryIndex() {
                 disabled={saveMutation.isPending}
                 onClick={closeFormModal}
               >
-                Batal
+                {uploadPhase === "compressing"
+                  ? "Tutup & Proses di Latar"
+                  : "Batal"}
               </button>
               <button
                 type="submit"
                 className="va-btn"
                 style={{ borderRadius: 0 }}
-                disabled={saveMutation.isPending}
+                disabled={isBusyUploading}
               >
                 {saveMutation.isPending ? (
                   <>
                     <Loader2 size={15} className="va-spin" /> Mengunggah…
+                  </>
+                ) : uploadPhase === "compressing" ? (
+                  <>
+                    <Loader2 size={15} className="va-spin" /> Mengompres…
                   </>
                 ) : (
                   <>
