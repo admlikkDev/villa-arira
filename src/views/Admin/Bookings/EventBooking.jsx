@@ -1,10 +1,11 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Calendar,
   Clock,
   Users,
   CheckCircle2,
-  XCircle,
+  Eye,
   LogIn,
   Loader2,
   AlertCircle,
@@ -36,11 +37,36 @@ const STATUS_BADGE = {
     bg: "rgba(107, 114, 128, 0.12)",
     color: "#4b5563",
   },
-  cancelled: {
-    label: "Cancelled",
+  canceled: {
+    label: "Canceled",
     bg: "rgba(239, 68, 68, 0.12)",
     color: "#dc2626",
   },
+  cancelled: {
+    label: "Canceled",
+    bg: "rgba(239, 68, 68, 0.12)",
+    color: "#dc2626",
+  },
+  expired: {
+    label: "Expired",
+    bg: "rgba(239, 68, 68, 0.12)",
+    color: "#dc2626",
+  },
+};
+
+const getEffectiveStatus = (item) => {
+  const raw = String(item?.status || "pending").trim().toLowerCase();
+  if (
+    raw === "canceled" ||
+    raw === "cancelled" ||
+    raw === "completed" ||
+    raw === "expired"
+  ) {
+    return raw;
+  }
+  if (item?.check_out_at) return "completed";
+  if (item?.check_in_at) return "checked_in";
+  return raw;
 };
 
 const fmtDateTime = (dt) => {
@@ -54,28 +80,20 @@ const fmtDateTime = (dt) => {
   });
 };
 
-// Menentukan status efektif berdasarkan `status`, `check_in_at`, dan `check_out_at`
-const getEffectiveStatus = (item) => {
-  const raw = String(item?.status || "pending").toLowerCase();
-  if (raw === "cancelled" || raw === "completed") return raw;
-  if (item?.check_out_at) return "completed";
-  if (item?.check_in_at) return "checked_in";
-  return raw;
-};
 
 export default function EventBookingIndex() {
   const { get, put } = useFetch();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // State konfirmasi aksi (check-in / complete / cancel)
-  const [confirmAction, setConfirmAction] = useState(null); // { id, action: 'check-in' | 'complete' | 'cancel', title }
+  // State konfirmasi aksi (hanya check-in / complete)
+  const [confirmAction, setConfirmAction] = useState(null); // { id, action: 'check-in' | 'complete', title }
 
-  // 1. Fetch Event Bookings
   const {
     data: rawData,
     isLoading,
@@ -125,7 +143,6 @@ export default function EventBookingIndex() {
     ) ||
     1;
 
-  // Filter pencarian lokal (nama tamu / nama paket / kode booking)
   const filtered = bookings.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -141,15 +158,9 @@ export default function EventBookingIndex() {
     );
   });
 
-  // 2. Mutasi Aksi Booking (Check In / Complete / Cancel)
   const actionMutation = useMutation({
     mutationFn: async ({ id, action }) => {
-      const resp = await put(
-        action === "cancel"
-          ? `my-event-bookings/${id}/cancel`
-          : `event-bookings/${id}/${action}`,
-        {},
-      );
+      const resp = await put(`event-bookings/${id}/${action}`, {});
       if (!resp.status) {
         throw new Error(
           resp.message ||
@@ -164,7 +175,6 @@ export default function EventBookingIndex() {
       const msgMap = {
         "check-in": "Tamu event berhasil Check-In!",
         complete: "Event booking ditandai selesai!",
-        cancel: "Event booking berhasil dibatalkan.",
       };
       toast.success(msgMap[variables.action] || "Status diperbarui!");
       queryClient.invalidateQueries({ queryKey: ["admin-event-bookings"] });
@@ -246,6 +256,7 @@ export default function EventBookingIndex() {
             <option value="paid">Paid</option>
             <option value="checked_in">Checked In</option>
             <option value="completed">Completed</option>
+            <option value="expired">Expired</option>
             <option value="cancelled">Cancelled</option>
           </select>
         </div>
@@ -461,78 +472,63 @@ export default function EventBookingIndex() {
                         }}
                       >
                         <CheckCircle2 size={15} />
-                        Selesai Aktual: <strong>{fmtDateTime(item.check_out_at)}</strong>
+                        Selesai Aktual:{" "}
+                        <strong>{fmtDateTime(item.check_out_at)}</strong>
                       </span>
                     )}
                   </div>
 
-                  {/* Baris Bawah: Tombol Aksi Admin */}
-                  {(statusKey === "paid" ||
-                    statusKey === "checked_in" ||
-                    statusKey === "pending") && (
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "flex-end",
-                        gap: "0.5rem",
-                        flexWrap: "wrap",
-                        borderTop: "1px solid var(--border, rgba(0,0,0,0.06))",
-                        paddingTop: "0.75rem",
-                      }}
+                  {/* Baris Bawah: Tombol Detail & Aksi Admin */}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      gap: "0.5rem",
+                      flexWrap: "wrap",
+                      borderTop: "1px solid var(--border, rgba(0,0,0,0.06))",
+                      paddingTop: "0.75rem",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="va-btn va-btn--ghost va-btn--sm"
+                      onClick={() => navigate(`/admin/event-bookings/${item.id}`)}
                     >
-                      {statusKey === "paid" && (
-                        <button
-                          type="button"
-                          className="va-btn va-btn--sm"
-                          onClick={() =>
-                            setConfirmAction({
-                              id: item.id,
-                              action: "check-in",
-                              title: `${eventTitle} (#${item.id})`,
-                            })
-                          }
-                        >
-                          <LogIn size={14} /> Check-In Event
-                        </button>
-                      )}
+                      <Eye size={14} /> Detail
+                    </button>
 
-                      {statusKey === "checked_in" && (
-                        <button
-                          type="button"
-                          className="va-btn va-btn--sm"
-                          onClick={() =>
-                            setConfirmAction({
-                              id: item.id,
-                              action: "complete",
-                              title: `${eventTitle} (#${item.id})`,
-                            })
-                          }
-                        >
-                          <CheckCircle2 size={14} /> Selesaikan Event
-                        </button>
-                      )}
+                    {statusKey === "paid" && (
+                      <button
+                        type="button"
+                        className="va-btn va-btn--sm"
+                        onClick={() =>
+                          setConfirmAction({
+                            id: item.id,
+                            action: "check-in",
+                            title: `${eventTitle} (#${item.id})`,
+                          })
+                        }
+                      >
+                        <LogIn size={14} /> Check-In Event
+                      </button>
+                    )}
 
-                      {/* {(statusKey === "pending" || statusKey === "paid") && (
-                        <button
-                          type="button"
-                          className="va-btn va-btn--ghost va-btn--sm"
-                          style={{
-                            color: "#ef4444",
-                            borderColor: "rgba(239, 68, 68, 0.3)",
-                          }}
-                          onClick={() =>
-                            setConfirmAction({
-                              id: item.id,
-                              action: "cancel",
-                              title: `${eventTitle} (#${item.id})`,
-                            })
-                          }
-                        >
-                          <XCircle size={14} /> Batalkan
-                        </button>
-                      )} */}
-                    </div>
-                  )}
+                    {statusKey === "checked_in" && (
+                      <button
+                        type="button"
+                        className="va-btn va-btn--sm"
+                        onClick={() =>
+                          setConfirmAction({
+                            id: item.id,
+                            action: "complete",
+                            title: `${eventTitle} (#${item.id})`,
+                          })
+                        }
+                      >
+                        <CheckCircle2 size={14} /> Selesaikan Event
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -581,9 +577,7 @@ export default function EventBookingIndex() {
               Konfirmasi{" "}
               {confirmAction.action === "check-in"
                 ? "Check-In"
-                : confirmAction.action === "complete"
-                  ? "Penyelesaian"
-                  : "Pembatalan"}
+                : "Penyelesaian"}
             </h3>
             <p
               className="va-text"
@@ -611,11 +605,6 @@ export default function EventBookingIndex() {
               <button
                 type="button"
                 className="va-btn"
-                style={
-                  confirmAction.action === "cancel"
-                    ? { background: "#ef4444", color: "#fff" }
-                    : {}
-                }
                 disabled={actionMutation.isPending}
                 onClick={() => actionMutation.mutate(confirmAction)}
               >

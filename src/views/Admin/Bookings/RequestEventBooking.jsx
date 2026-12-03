@@ -1,10 +1,12 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Calendar,
   Clock,
   Users,
   Check,
   X,
+  Eye,
   Loader2,
   AlertCircle,
   Search,
@@ -14,7 +16,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import AdminPanelLayout from "../../layouts/AdminPanelLayout";
 import useFetch from "../../../hooks/useFetch";
 import { formatRupiah } from "../../../hooks/Usevillaquery";
 import Pagination from "../../../components/Pagination";
@@ -23,9 +24,21 @@ import "../../../assets/styles/villa.css";
 const PAGE_SIZE = 8;
 
 const REQUEST_STATUS = {
-  pending: { label: "Menunggu Review", bg: "rgba(245, 158, 11, 0.12)", color: "#d97706" },
-  approved: { label: "Disetujui", bg: "rgba(16, 185, 129, 0.12)", color: "#059669" },
-  rejected: { label: "Ditolak", bg: "rgba(239, 68, 68, 0.12)", color: "#dc2626" },
+  pending: {
+    label: "Menunggu Review",
+    bg: "rgba(245, 158, 11, 0.12)",
+    color: "#d97706",
+  },
+  approved: {
+    label: "Disetujui",
+    bg: "rgba(16, 185, 129, 0.12)",
+    color: "#059669",
+  },
+  rejected: {
+    label: "Ditolak",
+    bg: "rgba(239, 68, 68, 0.12)",
+    color: "#dc2626",
+  },
 };
 
 const fmtDateTime = (dt) => {
@@ -49,17 +62,16 @@ const getErrorMsg = (resp, fallback) => {
 export default function EventRequestIndex() {
   const { get, put } = useFetch();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // State modal approve / reject
-  const [decisionModal, setDecisionModal] = useState(null); // { item, decision: 'approve' | 'reject', isCustom: boolean }
+  const [decisionModal, setDecisionModal] = useState(null);
   const [rejectReason, setRejectReason] = useState("");
   const [finalPrice, setFinalPrice] = useState("");
 
-  // 1. Fetch Event Booking Requests
   const {
     data: rawData,
     isLoading,
@@ -92,15 +104,17 @@ export default function EventRequestIndex() {
 
   const totalPages =
     rawData?.pagination?.total_pages ||
-    Math.ceil((rawData?.pagination?.total_items || requests.length) / PAGE_SIZE) ||
+    Math.ceil(
+      (rawData?.pagination?.total_items || requests.length) / PAGE_SIZE,
+    ) ||
     1;
 
-  // Filter pencarian lokal
   const filtered = requests.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     const title = item?.title || "";
-    const userName = item?.user?.name || item?.user_name || "";
+    const userName =
+      item?.user?.username || item?.user?.name || item?.user_name || "";
     const pkgTitle = item?.villa_package?.title || "";
     return (
       title.toLowerCase().includes(q) ||
@@ -109,7 +123,6 @@ export default function EventRequestIndex() {
     );
   });
 
-  // 2. Mutasi Approve / Reject Event Request
   const decisionMutation = useMutation({
     mutationFn: async ({ id, decision, payload }) => {
       const resp = await put(`event-requests/${id}/${decision}`, payload);
@@ -154,14 +167,12 @@ export default function EventRequestIndex() {
 
     if (decision === "approve") {
       if (isCustom) {
-        // Custom event wajib menyertakan price
         if (!finalPrice || Number(finalPrice) <= 0) {
           toast.error("Masukkan harga penawaran (price) untuk custom event.");
           return;
         }
         payload = { price: Number(finalPrice) };
       } else {
-        // Bukan custom event mengirimkan object kosong {}
         payload = {};
       }
     } else if (decision === "reject") {
@@ -181,7 +192,8 @@ export default function EventRequestIndex() {
         <div>
           <h2 className="va-adm-title">Manajemen Event Request</h2>
           <p className="va-text">
-            Tinjau, setujui, atau tolak pengajuan acara custom dan permintaan khusus paket event.{" "}
+            Tinjau, setujui, atau tolak pengajuan acara custom dan permintaan
+            khusus paket event.{" "}
             {!isLoading && !isError && (
               <span className="va-adm-count">
                 · {rawData?.pagination?.total_items ?? requests.length} pengajuan
@@ -202,7 +214,9 @@ export default function EventRequestIndex() {
         }}
       >
         <div className="va-field">
-          <label className="va-label" htmlFor="er-search">Cari Pengajuan</label>
+          <label className="va-label" htmlFor="er-search">
+            Cari Pengajuan
+          </label>
           <div style={{ position: "relative" }}>
             <input
               id="er-search"
@@ -226,7 +240,9 @@ export default function EventRequestIndex() {
         </div>
 
         <div className="va-field">
-          <label className="va-label" htmlFor="er-status">Filter Status</label>
+          <label className="va-label" htmlFor="er-status">
+            Filter Status
+          </label>
           <select
             id="er-status"
             className="va-input"
@@ -259,7 +275,9 @@ export default function EventRequestIndex() {
       ) : filtered.length === 0 ? (
         <div className="va-empty">
           <strong>Belum ada Event Request</strong>
-          <p className="va-text">Tidak ada pengajuan acara yang sesuai dengan filter saat ini.</p>
+          <p className="va-text">
+            Tidak ada pengajuan acara yang sesuai dengan filter saat ini.
+          </p>
         </div>
       ) : (
         <>
@@ -292,8 +310,22 @@ export default function EventRequestIndex() {
                     }}
                   >
                     <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.35rem" }}>
-                        <span style={{ fontSize: "0.75rem", fontFamily: "monospace", color: "var(--muted)" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "0.6rem",
+                          flexWrap: "wrap",
+                          marginBottom: "0.35rem",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: "0.75rem",
+                            fontFamily: "monospace",
+                            color: "var(--muted)",
+                          }}
+                        >
                           #{item.id}
                         </span>
                         <span
@@ -324,17 +356,37 @@ export default function EventRequestIndex() {
                             </>
                           ) : (
                             <>
-                              <Package size={12} /> Paket: {item.villa_package?.title || `#${item.villa_package_id}`}
+                              <Package size={12} /> Paket:{" "}
+                              {item.villa_package?.title ||
+                                `#${item.villa_package_id}`}
                             </>
                           )}
                         </span>
                       </div>
 
-                      <h3 style={{ fontSize: "1.15rem", fontWeight: 700, color: "var(--fg)" }}>
+                      <h3
+                        style={{
+                          fontSize: "1.15rem",
+                          fontWeight: 700,
+                          color: "var(--fg)",
+                        }}
+                      >
                         {item.title || "Pengajuan Acara"}
                       </h3>
-                      <p style={{ fontSize: "0.85rem", color: "var(--muted)", marginTop: "0.15rem" }}>
-                        Pemohon: <strong style={{ color: "var(--fg)" }}>{user.name || item.user_name || "Tamu"}</strong>
+                      <p
+                        style={{
+                          fontSize: "0.85rem",
+                          color: "var(--muted)",
+                          marginTop: "0.15rem",
+                        }}
+                      >
+                        Pemohon:{" "}
+                        <strong style={{ color: "var(--fg)" }}>
+                          {user.username ||
+                            user.name ||
+                            item.user_name ||
+                            "Tamu"}
+                        </strong>
                         {user.phone ? ` (${user.phone})` : ""}
                       </p>
                     </div>
@@ -343,10 +395,22 @@ export default function EventRequestIndex() {
                     <div style={{ textAlign: "right" }}>
                       {isCustom ? (
                         <>
-                          <span style={{ fontSize: "0.75rem", color: "var(--muted)", display: "block" }}>
+                          <span
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--muted)",
+                              display: "block",
+                            }}
+                          >
                             {item.price ? "Harga Disetujui" : "Budget Diajukan"}
                           </span>
-                          <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--fg)" }}>
+                          <span
+                            style={{
+                              fontSize: "1.1rem",
+                              fontWeight: 700,
+                              color: "var(--fg)",
+                            }}
+                          >
                             {item.price
                               ? formatRupiah(item.price)
                               : item.budget
@@ -356,11 +420,25 @@ export default function EventRequestIndex() {
                         </>
                       ) : (
                         <>
-                          <span style={{ fontSize: "0.75rem", color: "var(--muted)", display: "block" }}>
+                          <span
+                            style={{
+                              fontSize: "0.75rem",
+                              color: "var(--muted)",
+                              display: "block",
+                            }}
+                          >
                             Tarif Dasar Paket
                           </span>
-                          <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--fg)" }}>
-                            {item.villa_package?.price ? formatRupiah(item.villa_package.price) : "-"}
+                          <span
+                            style={{
+                              fontSize: "1.1rem",
+                              fontWeight: 700,
+                              color: "var(--fg)",
+                            }}
+                          >
+                            {item.villa_package?.price
+                              ? formatRupiah(item.villa_package.price)
+                              : "-"}
                           </span>
                         </>
                       )}
@@ -408,55 +486,107 @@ export default function EventRequestIndex() {
                       color: "var(--muted)",
                     }}
                   >
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Calendar size={15} />
-                      Mulai: <strong style={{ color: "var(--fg)" }}>{fmtDateTime(item.start_at)}</strong>
+                      Mulai:{" "}
+                      <strong style={{ color: "var(--fg)" }}>
+                        {fmtDateTime(item.start_at)}
+                      </strong>
                     </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Clock size={15} />
-                      Selesai: <strong style={{ color: "var(--fg)" }}>{fmtDateTime(item.end_at)}</strong>
+                      Selesai:{" "}
+                      <strong style={{ color: "var(--fg)" }}>
+                        {fmtDateTime(item.end_at)}
+                      </strong>
                     </span>
-                    <span style={{ display: "flex", alignItems: "center", gap: "0.4rem" }}>
+                    <span
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "0.4rem",
+                      }}
+                    >
                       <Users size={15} />
-                      Tamu: <strong style={{ color: "var(--fg)" }}>{item.guest_count} orang</strong>
+                      Tamu:{" "}
+                      <strong style={{ color: "var(--fg)" }}>
+                        {item.guest_count} orang
+                      </strong>
                     </span>
                   </div>
 
-                  {/* Tombol Aksi Approve / Reject (Hanya jika masih pending) */}
-                  {statusKey === "pending" && (
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "flex-end",
-                        gap: "0.5rem",
-                        borderTop: "1px solid var(--border, rgba(0,0,0,0.06))",
-                        paddingTop: "0.75rem",
-                      }}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "flex-end",
+                      gap: "0.5rem",
+                      flexWrap: "wrap",
+                      borderTop: "1px solid var(--border, rgba(0,0,0,0.06))",
+                      paddingTop: "0.75rem",
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="va-btn va-btn--ghost va-btn--sm"
+                      onClick={() =>
+                        navigate(`/admin/request-event-bookings/${item.id}`)
+                      }
                     >
-                      <button
-                        type="button"
-                        className="va-btn va-btn--ghost va-btn--sm"
-                        style={{ color: "#ef4444", borderColor: "rgba(239, 68, 68, 0.3)" }}
-                        onClick={() => openDecisionModal(item, "reject")}
-                      >
-                        <X size={15} /> Tolak Pengajuan
-                      </button>
-                      <button
-                        type="button"
-                        className="va-btn va-btn--sm"
-                        onClick={() => openDecisionModal(item, "approve")}
-                      >
-                        <Check size={15} /> Setujui Pengajuan
-                      </button>
-                    </div>
-                  )}
+                      <Eye size={14} /> Detail
+                    </button>
+
+                    {statusKey === "pending" && (
+                      <>
+                        <button
+                          type="button"
+                          className="va-btn va-btn--ghost va-btn--sm"
+                          style={{
+                            color: "#ef4444",
+                            borderColor: "rgba(239, 68, 68, 0.3)",
+                          }}
+                          onClick={() => openDecisionModal(item, "reject")}
+                        >
+                          <X size={15} /> Tolak Pengajuan
+                        </button>
+                        <button
+                          type="button"
+                          className="va-btn va-btn--sm"
+                          onClick={() => openDecisionModal(item, "approve")}
+                        >
+                          <Check size={15} /> Setujui Pengajuan
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               );
             })}
           </div>
 
-          <div style={{ marginTop: "1.5rem", display: "flex", justifyContent: "flex-end" }}>
-            <Pagination page={page} totalPages={totalPages} onChange={(p) => setPage(p)} />
+          <div
+            style={{
+              marginTop: "1.5rem",
+              display: "flex",
+              justifyContent: "flex-end",
+            }}
+          >
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              onChange={(p) => setPage(p)}
+            />
           </div>
         </>
       )}
@@ -485,41 +615,62 @@ export default function EventRequestIndex() {
             }}
           >
             <h3 className="va-h3" style={{ marginBottom: "0.4rem" }}>
-              {decisionModal.decision === "approve" ? "Setujui Pengajuan Event" : "Tolak Pengajuan Event"}
+              {decisionModal.decision === "approve"
+                ? "Setujui Pengajuan Event"
+                : "Tolak Pengajuan Event"}
             </h3>
-            <p className="va-text" style={{ marginBottom: "1.25rem", fontSize: "0.9rem" }}>
+            <p
+              className="va-text"
+              style={{ marginBottom: "1.25rem", fontSize: "0.9rem" }}
+            >
               Acara: <strong>{decisionModal.item.title}</strong>
             </p>
 
-            <form onSubmit={handleConfirmDecision} style={{ display: "grid", gap: "1rem" }}>
-              {/* Input Price HANYA muncul jika Approve & Custom Event */}
-              {decisionModal.decision === "approve" && decisionModal.isCustom && (
-                <div className="va-field">
-                  <label className="va-label" htmlFor="er-final-price">
-                    <Wallet size={13} style={{ display: "inline", marginRight: "0.3rem" }} />
-                    Harga Penawaran Custom Event (Rp) *
-                  </label>
-                  <input
-                    id="er-final-price"
-                    type="number"
-                    min="1"
-                    required
-                    className="va-input"
-                    placeholder="cth. 1000000"
-                    value={finalPrice}
-                    onChange={(e) => setFinalPrice(e.target.value)}
-                  />
-                </div>
-              )}
+            <form
+              onSubmit={handleConfirmDecision}
+              style={{ display: "grid", gap: "1rem" }}
+            >
+              {decisionModal.decision === "approve" &&
+                decisionModal.isCustom && (
+                  <div className="va-field">
+                    <label className="va-label" htmlFor="er-final-price">
+                      <Wallet
+                        size={13}
+                        style={{ display: "inline", marginRight: "0.3rem" }}
+                      />
+                      Harga Penawaran Custom Event (Rp) *
+                    </label>
+                    <input
+                      id="er-final-price"
+                      type="number"
+                      min="1"
+                      required
+                      className="va-input"
+                      placeholder="cth. 1000000"
+                      value={finalPrice}
+                      onChange={(e) => setFinalPrice(e.target.value)}
+                    />
+                  </div>
+                )}
 
-              {/* Konfirmasi singkat jika Approve Non-Custom Event (body {}) */}
-              {decisionModal.decision === "approve" && !decisionModal.isCustom && (
-                <p className="va-text" style={{ fontSize: "0.88rem", padding: "0.75rem", background: "var(--bg)", border: "1px solid var(--line)" }}>
-                  Pengajuan ini menggunakan paket <strong>{decisionModal.item.villa_package?.title}</strong> dengan tarif standar paket. Klik konfirmasi untuk menyetujui.
-                </p>
-              )}
+              {decisionModal.decision === "approve" &&
+                !decisionModal.isCustom && (
+                  <p
+                    className="va-text"
+                    style={{
+                      fontSize: "0.88rem",
+                      padding: "0.75rem",
+                      background: "var(--bg)",
+                      border: "1px solid var(--line)",
+                    }}
+                  >
+                    Pengajuan ini menggunakan paket{" "}
+                    <strong>{decisionModal.item.villa_package?.title}</strong>{" "}
+                    dengan tarif standar paket. Klik konfirmasi untuk
+                    menyetujui.
+                  </p>
+                )}
 
-              {/* Input reject_reason HANYA muncul jika Reject */}
               {decisionModal.decision === "reject" && (
                 <div className="va-field">
                   <label className="va-label" htmlFor="er-reject-reason">
@@ -537,7 +688,14 @@ export default function EventRequestIndex() {
                 </div>
               )}
 
-              <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.5rem", marginTop: "0.5rem" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  gap: "0.5rem",
+                  marginTop: "0.5rem",
+                }}
+              >
                 <button
                   type="button"
                   className="va-btn va-btn--ghost"
@@ -549,7 +707,11 @@ export default function EventRequestIndex() {
                 <button
                   type="submit"
                   className="va-btn"
-                  style={decisionModal.decision === "reject" ? { background: "#ef4444", color: "#fff" } : {}}
+                  style={
+                    decisionModal.decision === "reject"
+                      ? { background: "#ef4444", color: "#fff" }
+                      : {}
+                  }
                   disabled={decisionMutation.isPending}
                 >
                   {decisionMutation.isPending ? (

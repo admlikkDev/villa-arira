@@ -48,6 +48,9 @@ import TipeVillaDetailPage from "./views/RentalDetailPage";
 import BookingDetailPage from "./views/BookingDetailPage";
 import PaymentsIndex from "./views/Admin/Payments/Index";
 import WeddingGalleryIndex from "./views/Admin/WeddingGallery/Index";
+import AdminBookingDetail from "./views/Admin/Bookings/IndexDetail";
+import EventBookingDetail from "./views/Admin/Bookings/EventBookingDetail";
+import EventRequestDetail from "./views/Admin/Bookings/RequestEventDetail";
 
 export default function App() {
   const { get } = useFetch();
@@ -267,12 +270,24 @@ export default function App() {
           element: <AdminBookingsIndex />,
         },
         {
+          path: "/admin/bookings/:id",
+          element: <AdminBookingDetail />,
+        },
+        {
           path: "/admin/event-bookings",
           element: <EventBookingIndex />,
         },
         {
+          path: "/admin/event-bookings/:id",
+          element: <EventBookingDetail />,
+        },
+        {
           path: "/admin/request-event-bookings",
           element: <EventRequestIndex />,
+        },
+        {
+          path: "/admin/request-event-bookings/:id",
+          element: <EventRequestDetail />,
         },
         {
           path: "/admin/rules",

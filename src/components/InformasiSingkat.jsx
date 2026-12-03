@@ -49,7 +49,7 @@ export default function InformasiSingkat() {
                 </div>
 
                 <div>
-                    <h2 className="va-h2">The Villa Experience</h2>
+                    <h2 className="va-h2">Spesifikasi Villa</h2>
 
                     <ul className="va-rowlist">
                         {specs.map((item, index) => (
