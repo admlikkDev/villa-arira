@@ -216,7 +216,13 @@ export default function BookingAddonPage() {
     const groups = new Map();
     let missing = 0;
 
-    for (const iso of eachDay(search.startDate, search.endDate)) {
+    // Hitung per malam (tanggal check-out tidak dihitung menginap)
+    const stayNights = eachDay(search.startDate, search.endDate).slice(
+      0,
+      Math.max(0, nights),
+    );
+
+    for (const iso of stayNights) {
       const d = new Date(`${iso}T00:00:00`);
       const season = seasonFor(iso, seasonData);
       const p = priceFor(prices, season, dayTypeOf(d));
@@ -238,7 +244,7 @@ export default function BookingAddonPage() {
       subtotal: g.unit * g.qty,
     }));
     return { lines, total: lines.reduce((s, l) => s + l.subtotal, 0), missing };
-  }, [unit, search, seasonData]);
+  }, [unit, search, seasonData, nights]);
 
   const changeQty = (id, delta) => {
     if (locked) return;
@@ -930,7 +936,7 @@ export default function BookingAddonPage() {
                     <dt>
                       Sewa · {l.label}
                       <small>
-                        {l.qty} hari × {formatRupiah(l.unit)}
+                        {l.qty} malam × {formatRupiah(l.unit)}
                       </small>
                     </dt>
                     <dd>{formatRupiah(l.subtotal)}</dd>
@@ -979,8 +985,7 @@ export default function BookingAddonPage() {
                 )}
               </dl>
               <p className="va-note" style={{ margin: 0 }}>
-                Tarif dihitung per hari, termasuk hari check-in dan hari
-                check-out.
+                Tarif dihitung per malam (tanggal check-out tidak dihitung).
               </p>
             </div>
 
@@ -988,7 +993,7 @@ export default function BookingAddonPage() {
               <div className="va-alert" role="alert">
                 <AlertCircle size={16} />
                 <span>
-                  Harga untuk {rent.missing} hari belum diatur. Hubungi admin
+                  Harga untuk {rent.missing} malam belum diatur. Hubungi admin
                   sebelum membayar.
                 </span>
               </div>
